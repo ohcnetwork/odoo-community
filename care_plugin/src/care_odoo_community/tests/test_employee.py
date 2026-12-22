@@ -115,6 +115,8 @@ class EmployeeSyncTests(OdooTestCase):
         with self.captureOnCommitCallbacks(execute=True):
             user.last_login = timezone.now()
             user.save(update_fields=["last_login"])
+            # Care adds the date of the change to this
+            user.save(update_fields=["password"])
         self.assertEqual(self.sent(), [])
 
     def test_service_accounts_are_not_staff(self):

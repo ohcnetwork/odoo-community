@@ -76,6 +76,7 @@ def queue_employee_sync(user):
 NOT_ABOUT_STAFF = {
     "last_login",
     "password",
+    "password_changed_at",
     "cached_role_orgs",
     "role_org_ids",
     "preferences",
@@ -125,8 +126,8 @@ def save_fields_before_update(sender, instance, raw, using, update_fields, **kwa
     If the Care transaction rolls back, the cleanup task will cancel the
     orphaned invoice in Odoo.
     """
-    # Skip sync if only 'number' field is being updated
-    if update_fields and update_fields == {"number"}:
+    # Skip sync if only 'number' is being updated, or 'meta', which holds the history of printed copies
+    if update_fields and update_fields <= {"number", "meta"}:
         return
 
     # Skip sync if locked field changed (lock/unlock action)

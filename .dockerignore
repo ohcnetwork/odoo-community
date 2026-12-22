@@ -1,4 +1,5 @@
 .git
 docs
+care_plugin
 **/__pycache__
 **/tests

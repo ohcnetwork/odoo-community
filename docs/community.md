@@ -21,7 +21,8 @@ Optional: `ODOO_PORT`, `ODOO_DB` (default `odoo`), `CARE_ODOO_USERNAME` (default
 `ODOO_DB_PASSWORD`, and `ODOO_MODULES`, a comma-separated list that replaces the full one. Put HTTPS in front of it
 before real use.
 
-Then configure [care_odoo_be](https://github.com/ohcnetwork/care_odoo_be) in Care:
+Then add the [care_odoo_community](../care_plugin) plugin to Care. Its README has the entry for `plug_config.py` and every
+setting. It needs these from here:
 
 ```bash
 CARE_ODOO_HOST=localhost
@@ -30,16 +31,15 @@ CARE_ODOO_PROTOCOL=http
 CARE_ODOO_DATABASE=odoo
 CARE_ODOO_USERNAME=care-integration
 CARE_ODOO_PASSWORD=...
-CARE_ODOO_HR_SYNC=true
 ```
 
-and send what Care already has, in this order:
+Send what Care already has:
 
 ```bash
 python manage.py sync_to_odoo all
 ```
 
-The last step needs the Celery worker only for later changes; it sends everything itself, at about one record a second.
+The Celery worker is only needed for later changes: this command sends everything itself, at about one record a second.
 Payments sync only when they name a billing counter (location), and cash only while that cashier has an open cash session.
 So load Care's own test fixtures before you switch the plugin on.
 

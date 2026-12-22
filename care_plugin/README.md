@@ -78,8 +78,9 @@ to draft in Odoo first.
 ## Cash sessions
 
 A cash payment needs an open cash session. The [cash screens](https://github.com/ohcnetwork/care_cash_management_fe) for
-Care still call `/api/care_odoo/`, the address of the Enterprise plugin. Until they can be pointed here, let your
-proxy rewrite `/api/care_odoo/` to `/api/care_odoo_community/`.
+Care call `/api/care_odoo/`, the address of the Enterprise plugin, unless they are built with
+`REACT_ODOO_PLUGIN=care_odoo_community`. For a version without that option, let your proxy rewrite `/api/care_odoo/` to
+`/api/care_odoo_community/`.
 
 ## Tests
 

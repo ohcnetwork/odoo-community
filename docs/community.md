@@ -78,9 +78,12 @@ Don't install these next to the Enterprise add-ons they replace: Payroll, Planni
    file for the bank, needs no account. RazorpayX needs its keys, the account number and a webhook to
    `https://<odoo>/api/care/payout/razorpayx/<company id>`. The `test` gateway pays nobody and is meant for trials.
    Try RazorpayX in its test mode first: the add-on is tested against simulated answers only.
-4. **Roster**: add shift types, duty rules and staffing needs, then generate a roster.
-5. **Email and SMS**: payslips, rosters and notices need an outgoing mail server. SMS uses Odoo's own SMS service.
-6. **Staff access**: open an employee and choose *Give Odoo Access* for staff who should see their own shifts, leave,
+4. **Insurance claims**: in Settings > Invoicing, set the insurance tag to the ID of the Care account tag for insured
+   patients, and set the same ID as `CARE_INSURANCE_TAG_ID` in Care. Invoices of tagged accounts can then be claimed. Add
+   each insurer with a receivable account. A claim covers only invoices with no payment yet.
+5. **Roster**: add shift types, duty rules and staffing needs, then generate a roster.
+6. **Email and SMS**: payslips, rosters and notices need an outgoing mail server. SMS uses Odoo's own SMS service.
+7. **Staff access**: open an employee and choose *Give Odoo Access* for staff who should see their own shifts, leave,
    payslips and appraisal in Odoo. Community has no fee per user.
 
 ## Tests

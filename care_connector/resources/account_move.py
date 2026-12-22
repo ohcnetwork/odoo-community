@@ -343,10 +343,16 @@ class AccountUtility:
                 "discount_group_id"
             ]
 
-        if commission_user_id:
-            invoice_line_vals["commission_user_id"] = commission_user_id
+        if item.ordered_quantity is not None:
+            invoice_line_vals["x_ordered_qty"] = item.ordered_quantity
+        if item.order_reference:
+            invoice_line_vals["x_order_reference"] = item.order_reference
 
         move_line_model = user_env["account.move.line"]
+        # The agent field comes from a commission add-on, which may not be installed
+        if commission_user_id and "commission_user_id" in move_line_model._fields:
+            invoice_line_vals["commission_user_id"] = commission_user_id
+
         missing_fields = [
             f
             for f in invoice_line_vals.keys()

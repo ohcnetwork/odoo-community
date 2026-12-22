@@ -1,8 +1,9 @@
 from types import SimpleNamespace
 
 from django.test import SimpleTestCase
+from rest_framework.exceptions import ValidationError
 
-from care_odoo_community.resources.account_move_payment.payment import journal_type_for
+from care_odoo_community.resources.account_move_payment.payment import counter_for, journal_type_for
 from care_odoo_community.resources.product_category.spec import CategoryData
 from care_odoo_community.resources.utils import get_all_discounts
 
@@ -36,3 +37,15 @@ class PaymentMethodTests(SimpleTestCase):
 
         self.assertEqual((journal("upi"), journal("upi", is_credit_note=True)), ("upi", "bank"))
         self.assertEqual((journal("ddpo"), journal("something new")), ("bank", "bank"))
+
+    def test_an_online_payment_has_no_counter_or_cashier(self):
+        def counter(location, created_by):
+            facility = SimpleNamespace(external_id="f1")
+            data = counter_for(SimpleNamespace(location=location, created_by=created_by, facility=facility))
+            return (data.x_care_id, data.cashier_id, data.counter_name)
+
+        user = SimpleNamespace(external_id="u1")
+        self.assertEqual(counter(SimpleNamespace(external_id="l1", name="Desk"), user), ("l1", "u1", "Desk"))
+        self.assertEqual(counter(None, None), ("online-f1", "online", "Online payments"))
+        with self.assertRaisesMessage(ValidationError, "Choose the billing counter"):
+            counter(None, user)

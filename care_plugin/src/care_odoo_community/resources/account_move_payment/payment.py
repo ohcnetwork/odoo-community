@@ -45,6 +45,26 @@ def journal_type_for(payment: PaymentReconciliation) -> JournalType:
     return journal_type
 
 
+# Matches no user in Odoo. An empty id would match every user without a Care id.
+NO_CASHIER = "online"
+
+
+def counter_for(payment: PaymentReconciliation) -> BillCounterData:
+    """Odoo books every payment to a counter, but the location is optional in Care."""
+    if payment.location:
+        return BillCounterData(
+            x_care_id=str(payment.location.external_id),
+            cashier_id=str(payment.created_by.external_id) if payment.created_by else NO_CASHIER,
+            counter_name=payment.location.name,
+        )
+    # A payment gateway recorded it, for example from a payment link: there is no cashier
+    if not payment.created_by:
+        return BillCounterData(
+            x_care_id=f"online-{payment.facility.external_id}", cashier_id=NO_CASHIER, counter_name="Online payments"
+        )
+    raise ValidationError("Choose the billing counter (location) this payment was made at")
+
+
 class CreditPaymentData:
     """Data class for credit (Care of Account) payments."""
 
@@ -161,9 +181,7 @@ class OdooPaymentResource:
             # Skip without creating payment in Odoo
             return None
 
-        # Optional in Care, but Odoo books every payment to a counter
-        if not payment.location:
-            raise ValidationError("Choose the billing counter (location) this payment was made at")
+        counter_data = counter_for(payment)
 
         # Prepare partner data
         partner_data = PartnerData(
@@ -194,11 +212,7 @@ class OdooPaymentResource:
             payment_mode=PaymentMode.send if payment.is_credit_note else PaymentMode.receive,
             partner_data=partner_data,
             customer_type=CustomerType.customer,
-            counter_data=BillCounterData(
-                x_care_id=str(payment.location.external_id),
-                cashier_id=str(payment.created_by.external_id),
-                counter_name=payment.location.name,
-            ),
+            counter_data=counter_data,
         ).model_dump()
 
         logger.info("Odoo Payment Data: %s", data)

@@ -9,6 +9,7 @@ class JournalType(Enum):
     bank = "bank"
     card = "card"
     debit = "debit"  # Debit Card
+    upi = "upi"
     credit = "credit"  # Care of Accounts (charity/sponsor payments)
 
 

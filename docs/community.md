@@ -12,7 +12,7 @@ docker compose up -d --build
 ```
 
 `odoo-setup` creates the database for an Indian company, installs every add-on, sets the
-passwords, adds the journals and payment methods Care pays into (cash, bank, card, debit card and Care of Account), and
+passwords, adds the journals and payment methods Care pays into (cash, bank, card, debit card, UPI and Care of Account), and
 stops. Odoo then
 starts on port 8069. The same command updates an existing instance. Data is kept in the volumes `odoo-db` and
 `odoo-data`; `docker compose down -v` deletes them.

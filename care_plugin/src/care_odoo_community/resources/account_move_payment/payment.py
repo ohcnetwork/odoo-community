@@ -33,7 +33,16 @@ PAYMENT_METHOD_TO_JOURNAL_TYPE: dict[str, JournalType] = {
     PaymentReconciliationPaymentMethodOptions.chck.value: JournalType.bank,  # Check
     PaymentReconciliationPaymentMethodOptions.ddpo.value: JournalType.bank,  # Direct deposit/payment order
     PaymentReconciliationPaymentMethodOptions.debc.value: JournalType.debit,  # Debit card
+    "upi": JournalType.upi,  # Not in every version of Care
 }
+
+
+def journal_type_for(payment: PaymentReconciliation) -> JournalType:
+    journal_type = PAYMENT_METHOD_TO_JOURNAL_TYPE.get(payment.method, JournalType.bank)
+    # Odoo only takes money in through the UPI method, so UPI refunds are booked as bank payments
+    if journal_type == JournalType.upi and payment.is_credit_note:
+        return JournalType.bank
+    return journal_type
 
 
 class CreditPaymentData:
@@ -170,7 +179,7 @@ class OdooPaymentResource:
         # Determine journal type; cdac (Care of Account) is a credit flow that
         # carries a payment_method_line_id. The credit/non-credit invariant is
         # enforced by AccountMovePaymentApiRequest.
-        journal_type = PAYMENT_METHOD_TO_JOURNAL_TYPE.get(payment.method, JournalType.bank)
+        journal_type = journal_type_for(payment)
         payment_method_line_id = self._get_credit_payment_method_line_id(payment)
 
         # Prepare payment data

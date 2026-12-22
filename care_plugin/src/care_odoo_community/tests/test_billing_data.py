@@ -2,6 +2,7 @@ from types import SimpleNamespace
 
 from django.test import SimpleTestCase
 
+from care_odoo_community.resources.account_move_payment.payment import journal_type_for
 from care_odoo_community.resources.product_category.spec import CategoryData
 from care_odoo_community.resources.utils import get_all_discounts
 
@@ -26,3 +27,12 @@ class CategoryTests(SimpleTestCase):
         parent = SimpleNamespace(title="Drugs", external_id=1, parent=None)
         data = CategoryData.of(SimpleNamespace(title="Tablets", external_id=2, parent=parent))
         self.assertEqual((data.category_name, data.x_care_id, data.parent_x_care_id), ("Tablets", "2", "1"))
+
+
+class PaymentMethodTests(SimpleTestCase):
+    def test_upi(self):
+        def journal(method, is_credit_note=False):
+            return journal_type_for(SimpleNamespace(method=method, is_credit_note=is_credit_note)).value
+
+        self.assertEqual((journal("upi"), journal("upi", is_credit_note=True)), ("upi", "bank"))
+        self.assertEqual((journal("ddpo"), journal("something new")), ("bank", "bank"))

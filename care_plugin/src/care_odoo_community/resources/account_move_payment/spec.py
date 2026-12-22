@@ -8,9 +8,10 @@ from care_odoo_community.resources.res_partner.spec import PartnerData
 
 class JournalType(str, Enum):
     cash = "cash"
-    bank = "bank"  # UPI
+    bank = "bank"
     card = "card"
     debit = "debit"  # Debit card
+    upi = "upi"
     credit = "credit"  # Care of Accounts (charity/sponsor payments)
 
 

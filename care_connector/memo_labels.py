@@ -4,6 +4,7 @@
 CARE_REFERENCE_LABELS = {
     "card": "CARD",
     "debit": "DEBIT",
+    "upi": "UPI",
     "cash": "CASH",
     "bank": "BANK",
     "credit": "CREDIT",

@@ -36,9 +36,9 @@ def journal(code, name, journal_type):
 journal("cash", "Cash", "cash")
 journal("credit", "Care of Account", "bank")
 bank = journal("bank", "Bank", "bank")
-# Cards go through the bank journal, as methods of their own
+# Cards and UPI go through the bank journal, as methods of their own
 Method = env["account.payment.method.line"]
-for code, name in [("card", "Credit Card"), ("debit", "Debit Card")]:
+for code, name in [("card", "Credit Card"), ("debit", "Debit Card"), ("upi", "UPI")]:
     for direction in ("inbound", "outbound"):
         if not Method.search_count([("x_care_payment_code", "=", code), ("payment_type", "=", direction)]):
             manual = env.ref(f"account.account_payment_method_manual_{direction.removesuffix("bound")}")

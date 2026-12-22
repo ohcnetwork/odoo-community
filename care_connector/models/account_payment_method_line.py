@@ -8,11 +8,12 @@ class AccountPaymentMethodLine(models.Model):
         selection=[
             ("card", "Card"),
             ("debit", "Debit"),
+            ("upi", "UPI"),
         ],
         string="Care Payment Code",
         help="Code used by Care Connector API to identify this payment method. "
         "When set, the API can route payments to this journal's payment method line "
-        "using the same journal_input field (e.g. 'card' or 'debit').",
+        "using the same journal_input field (e.g. 'card', 'debit' or 'upi').",
     )
 
     _sql_constraints = [

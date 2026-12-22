@@ -1,0 +1,5 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_cash_session,cash.session,model_cash_session,base.group_user,1,1,1,0
+access_cash_session_manager,cash.session.manager,model_cash_session,account.group_account_manager,1,1,1,1
+access_cash_transfer,cash.transfer,model_cash_transfer,base.group_user,1,1,1,0
+access_cash_transfer_manager,cash.transfer.manager,model_cash_transfer,account.group_account_manager,1,1,1,1

@@ -35,10 +35,10 @@
                 </header>
                 <sheet>
                     <div class="oe_button_box" name="button_box">
-                        <button name="action_view_outgoing_transfers" type="object" class="oe_stat_button" icon="fa-exchange">
+                        <button name="action_view_outgoing_transfers" type="object" class="oe_stat_button" icon="swap_horiz">
                             <field name="pending_outgoing_count" string="Outgoing" widget="statinfo"/>
                         </button>
-                        <button name="action_view_incoming_transfers" type="object" class="oe_stat_button" icon="fa-inbox">
+                        <button name="action_view_incoming_transfers" type="object" class="oe_stat_button" icon="inbox">
                             <field name="pending_incoming_count" string="Incoming" widget="statinfo"/>
                         </button>
                     </div>

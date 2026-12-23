@@ -1,6 +1,6 @@
 # Care on Odoo Community
 
-Connects [Care](https://github.com/ohcnetwork/care) with Odoo 19 Community for finance and staff. No Odoo Enterprise
+Connects [Care](https://github.com/ohcnetwork/care) with Odoo 20 Community for finance and staff. No Odoo Enterprise
 subscription is needed. It has three parts:
 
 - the Odoo add-ons, one folder each

@@ -24,20 +24,20 @@ class ResConfigSettings(models.TransientModel):
     def get_values(self):
         res = super().get_values()
         icp = self.env["ir.config_parameter"].sudo()
-        rounding_id = icp.get_param("care_connector.invoice_cash_rounding_id", default=False)
+        rounding_id = icp.get_int("care_connector.invoice_cash_rounding_id", default=False)
         res["invoice_cash_rounding_id"] = int(rounding_id) if rounding_id else False
-        credit_journal_id = icp.get_param("care_connector.care_credit_journal_id", default=False)
+        credit_journal_id = icp.get_int("care_connector.care_credit_journal_id", default=False)
         res["care_credit_journal_id"] = int(credit_journal_id) if credit_journal_id else False
         return res
 
     def set_values(self):
         super().set_values()
         icp = self.env["ir.config_parameter"].sudo()
-        icp.set_param(
+        icp.set_int(
             "care_connector.invoice_cash_rounding_id",
             self.invoice_cash_rounding_id.id if self.invoice_cash_rounding_id else False,
         )
-        icp.set_param(
+        icp.set_int(
             "care_connector.care_credit_journal_id",
             self.care_credit_journal_id.id if self.care_credit_journal_id else False,
         )

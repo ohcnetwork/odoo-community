@@ -1,0 +1,5 @@
+id,name,model_id,group_id/id,operation,domain
+access_staff_document,care.staff.document,care.staff.document,hr.group_hr_user,crud,
+staff_document_company_rule,Staff file: multi-company,care.staff.document,,crud,"[('company_id', 'in', company_ids + [False])]"
+access_staff_family,care.staff.family,care.staff.family,hr.group_hr_user,crud,
+staff_family_company_rule,Staff family: multi-company,care.staff.family,,crud,"[('employee_id.company_id', 'in', company_ids + [False])]"

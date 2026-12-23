@@ -1,4 +1,3 @@
-import base64
 from datetime import date, datetime
 
 from odoo.exceptions import AccessError, UserError
@@ -19,7 +18,7 @@ class TestPayroll(AccountTestInvoicingCommon, HttpCase):
         cls.company = cls.env.company
         cls.company._care_payroll_set_accounts()
         cls.structure = cls.env.ref("care_payroll.structure_india")
-        cls.calendar = cls.env["resource.calendar"].create({"name": "40 hours", "company_id": cls.company.id, "tz": "UTC"})
+        cls.calendar = cls.env["resource.calendar"].create({"name": "40 hours", "company_id": cls.company.id})
         cls.user = new_test_user(cls.env, "nurse.anita", groups="base.group_user", company_id=cls.company.id)
         cls.anita = cls._employee("Anita", 20000, user_id=cls.user.id, care_professional_tax=200, care_uan="100200300400")
 
@@ -60,20 +59,26 @@ class TestPayroll(AccountTestInvoicingCommon, HttpCase):
         self.assertNotIn("ESI", total)
 
     def test_unpaid_leave_and_approved_overtime(self):
-        unpaid = self.env["hr.leave.type"].create({"name": "Loss of pay", "unpaid": True, "requires_allocation": False})
-        paid = self.env["hr.leave.type"].create({"name": "Casual", "requires_allocation": False})
-        for leave_type, first, last in ((unpaid, 5, 6), (paid, 12, 12)):
-            self.env["hr.leave"].create(
+        types = self.env["hr.work.entry.type"].with_context(default_count_as="absence", default_requires_allocation=False)
+        unpaid = types.create({"name": "Loss of pay", "code": "LOP", "unpaid": True})
+        # The type Odoo has for India isn't marked as unpaid, but has a rate of 0
+        unpaid_rate = types.create({"name": "Leave without pay", "code": "LWP", "amount_rate": 0})
+        paid = types.create({"name": "Casual", "code": "CASUAL"})
+        for leave_type, day in ((unpaid, 5), (unpaid_rate, 6), (paid, 12)):
+            leave = self.env["hr.leave"].create(
                 {
-                    "employee_id": self.anita.id, "holiday_status_id": leave_type.id,
-                    "request_date_from": date(2026, 10, first), "request_date_to": date(2026, 10, last),
+                    "employee_id": self.anita.id, "work_entry_type_id": leave_type.id,
+                    "request_date_from": date(2026, 10, day), "request_date_to": date(2026, 10, day),
                 }
-            )._action_validate()
-        for day, hours, status in ((20, 4, "approved"), (21, 3, "to_approve")):
-            self.env["hr.attendance.overtime.line"].create(
+            )
+            self.assertEqual(leave.state, "validate")  # HR's own requests need no approval
+        self.company.country_id = self.env.ref("base.in")
+        work = self.env.ref("hr_work_entry.in_work_entry_type_attendance")
+        for day, state in ((20, "validated"), (21, "draft")):
+            self.env["hr.attendance"].create(
                 {
-                    "employee_id": self.anita.id, "date": date(2026, 10, day), "duration": hours, "manual_duration": hours,
-                    "status": status, "time_start": datetime(2026, 10, day, 18), "time_stop": datetime(2026, 10, day, 22),
+                    "employee_id": self.anita.id, "work_entry_type_id": work.id, "state": state,
+                    "check_in": datetime(2026, 10, day, 8), "check_out": datetime(2026, 10, day, 20), "break_duration": 0,
                 }
             )
         total = self._total(self._batch(self.anita).slip_ids)
@@ -123,7 +128,7 @@ class TestPayroll(AccountTestInvoicingCommon, HttpCase):
         run.slip_ids.employee_id.filtered(lambda employee: employee.name == "Doctor").care_uan = "100200300401"
         run.action_care_ecr()
         self.assertEqual(
-            base64.b64decode(run.care_ecr_file).decode().split("\n"),
+            run.care_ecr_file.content.decode().split("\n"),
             [
                 "100200300400#~#ANITA#~#20000#~#10000#~#10000#~#10000#~#1200#~#833#~#367#~#0#~#0",
                 "100200300401#~#DOCTOR#~#100000#~#25000#~#15000#~#25000#~#3000#~#1250#~#1750#~#0#~#0",
@@ -137,7 +142,7 @@ class TestPayroll(AccountTestInvoicingCommon, HttpCase):
         run = self._batch(raised)
         run.action_care_confirm()
         run.action_care_ecr()
-        epf_wages, pf = (int(base64.b64decode(run.care_ecr_file).decode().split("#~#")[column]) for column in (3, 6))
+        epf_wages, pf = (int(run.care_ecr_file.content.decode().split("#~#")[column]) for column in (3, 6))
         # 6,000 basic before the raise, and after it 10 of 22 days of the 25,000 ceiling
         self.assertEqual((epf_wages, pf), (17364, 2084))
         self.assertEqual(-round(self._total(run.slip_ids)["PF"]), pf)

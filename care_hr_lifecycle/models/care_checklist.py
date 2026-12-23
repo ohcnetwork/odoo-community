@@ -87,7 +87,7 @@ class CareChecklist(models.Model):
             user = (self.employee_id.parent_id or self.department_id.manager_id).user_id
         elif step.responsible == "employee":
             user = self.employee_id.user_id
-        return user or step.user_id or self.applicant_id.user_id or self.env.user
+        return user or step.user_id or self.applicant_id.recruiter_id.user_id or self.env.user
 
     def write(self, vals):
         """Moving the last working day moves what is still to do with it."""
@@ -121,11 +121,16 @@ class CareChecklist(models.Model):
         if self.date > fields.Date.context_today(self):
             raise UserError(self.env._("The last working day is still to come."))
         employee, user = self.employee_id, self.employee_id.user_id
-        vals = {"departure_reason_id": self.departure_reason_id.id, "departure_date": self.date}
-        if employee.version_id.sudo().contract_date_start and not employee.version_id.sudo().contract_date_end:
-            employee.version_id.sudo().contract_date_end = self.date
-        employee.write(vals)
+        # Odoo keeps the leaving in a departure, which also ends the contract. HR may have planned one already.
+        vals = {"departure_reason_id": self.departure_reason_id.id, "dismissal_date": self.date, "departure_date": self.date}
+        departure = employee.departure_id
+        if departure:
+            departure.write(vals)
+        else:
+            departure = departure.create({**vals, "employee_id": employee.id})
         employee.action_archive()
+        # Applied here, so Odoo's daily job leaves it alone
+        departure.apply_date = fields.Date.context_today(self)
         # An administrator's own account isn't closed by an HR form
         if user and user != self.env.user and not user.has_group("base.group_system"):
             user.sudo().active = False

@@ -69,8 +69,8 @@
                             <field name="care_test_state"/>
                             <field name="care_test_score"/>
                             <field name="care_feedback_score"/>
-                            <button name="action_set_done" type="object" string="Attended" icon="fa-check" invisible="state != 'open'"/>
-                            <button name="action_cancel" type="object" string="Absent or Cancelled" icon="fa-times" invisible="state != 'open'"/>
+                            <button name="action_set_done" type="object" string="Attended" icon="check" invisible="state != 'open'"/>
+                            <button name="action_cancel" type="object" string="Absent or Cancelled" icon="close" invisible="state != 'open'"/>
                         </list>
                     </field>
                 </sheet>

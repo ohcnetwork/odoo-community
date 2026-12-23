@@ -1,0 +1,13 @@
+id,name,model_id,group_id/id,operation,domain
+access_care_checklist_template_hr,care_checklist_template hr,care.checklist.template,hr.group_hr_user,r,
+access_care_checklist_template_manager,care_checklist_template manager,care.checklist.template,hr.group_hr_manager,crud,
+access_care_checklist_template_step_hr,care_checklist_template_step hr,care.checklist.template.step,hr.group_hr_user,r,
+access_care_checklist_template_step_manager,care_checklist_template_step manager,care.checklist.template.step,hr.group_hr_manager,crud,
+checklist_user_rule,"Staff process: mine, or with a step for me",care.checklist,base.group_user,r,"['|', ('step_ids.user_id', '=', user.id), ('employee_id.user_id', '=', user.id)]"
+checklist_hr_rule,Staff process: HR,care.checklist,hr.group_hr_user,crud,
+checklist_company_rule,Staff process: multi-company,care.checklist,,crud,"[('company_id', 'in', company_ids)]"
+step_user_rule,Staff process step: mine,care.checklist.step,base.group_user,ru,"[('user_id', '=', user.id)]"
+step_hr_rule,Staff process step: HR,care.checklist.step,hr.group_hr_user,crud,
+requisition_user_rule,Requisition: the ones I made,care.job.requisition,base.group_user,cru,"[('requested_by_id', '=', user.id)]"
+requisition_hr_rule,Requisition: HR,care.job.requisition,hr.group_hr_user,crud,
+requisition_company_rule,Requisition: multi-company,care.job.requisition,,crud,"[('company_id', 'in', company_ids)]"

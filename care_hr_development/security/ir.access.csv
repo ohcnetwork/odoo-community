@@ -1,0 +1,15 @@
+id,name,model_id,group_id/id,operation,domain
+access_care_appraisal_template_hr,care_appraisal_template hr,care.appraisal.template,hr.group_hr_user,crud,
+access_care_appraisal_criterion_hr,care_appraisal_criterion hr,care.appraisal.criterion,hr.group_hr_user,crud,
+appraisal_user_rule,Appraisal: mine and of my team,care.appraisal,base.group_user,ru,"['|', ('employee_id.user_id', '=', user.id), ('manager_id.user_id', '=', user.id)]"
+appraisal_hr_rule,Appraisal: HR,care.appraisal,hr.group_hr_user,crud,
+appraisal_company_rule,Appraisal: multi-company,care.appraisal,,crud,"[('company_id', 'in', company_ids)]"
+appraisal_line_user_rule,Appraisal rating: mine and of my team,care.appraisal.line,base.group_user,ru,"['|', ('appraisal_id.employee_id.user_id', '=', user.id), ('appraisal_id.manager_id.user_id', '=', user.id)]"
+appraisal_line_hr_rule,Appraisal rating: HR,care.appraisal.line,hr.group_hr_user,crud,
+access_care_appraisal_launch_hr,care_appraisal_launch hr,care.appraisal.launch,hr.group_hr_user,crud,
+access_care_training_course_user,care_training_course user,care.training.course,base.group_user,r,
+access_care_training_course_hr,care_training_course hr,care.training.course,hr.group_hr_user,crud,
+access_care_training_report_hr,care_training_report hr,care.training.report,hr.group_hr_user,r,
+training_report_company_rule,Training report: multi-company,care.training.report,,crud,"[('company_id', 'in', company_ids + [False])]"
+access_event_hr,event.event hr,event.event,hr.group_hr_user,cru,
+access_registration_hr,event.registration hr,event.registration,hr.group_hr_user,cru,

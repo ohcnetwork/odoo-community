@@ -2,7 +2,7 @@
 
 {
     "name": "Payroll",
-    "version": "19.0.1.0.2",
+    "version": "20.0.1.0.2",
     "category": "Payroll",
     "website": "https://github.com/OCA/payroll",
     "sequence": 38,
@@ -15,7 +15,6 @@
     ],
     "data": [
         "security/hr_payroll_security.xml",
-        "security/ir.model.access.csv",
         "data/hr_payroll_sequence.xml",
         "data/hr_payroll_data.xml",
         "wizard/hr_payroll_contribution_register_report_views.xml",
@@ -37,6 +36,7 @@
         "views/res_config_settings_views.xml",
         "wizard/hr_payroll_send_email.xml",
         "wizard/hr_payslip_change_state_view.xml",
+        "security/ir.access.csv",
     ],
     "demo": ["demo/hr_payroll_demo.xml"],
     "application": True,

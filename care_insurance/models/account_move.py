@@ -65,7 +65,7 @@ class AccountMove(models.Model):
         insurance_tag = (
             self.env["ir.config_parameter"]
             .sudo()
-            .get_param("res.config.settings.insurance_tag_setting", default="")
+            .get_str("res.config.settings.insurance_tag_setting", default="")
         )
         for move in self:
             move.is_insurance = bool(
@@ -77,7 +77,7 @@ class AccountMove(models.Model):
         insurance_tag = (
             self.env["ir.config_parameter"]
             .sudo()
-            .get_param("res.config.settings.insurance_tag_setting", default="")
+            .get_str("res.config.settings.insurance_tag_setting", default="")
         )
         for move in self:
             if move.is_insurance:

@@ -1,0 +1,2 @@
+id,name,model_id,group_id/id,operation,domain
+payslip_own_rule,Payslip: staff see their own confirmed ones,hr.payslip,base.group_user,r,"[('employee_id.user_id', '=', user.id), ('state', '=', 'done')]"

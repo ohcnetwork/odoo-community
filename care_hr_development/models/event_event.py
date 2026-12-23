@@ -37,7 +37,7 @@ class EventEvent(models.Model):
         mode = dict(self._fields["care_mode"]._description_selection(self.env)).get(self.care_mode)
         lines += [self.env._("Trainer: %s", trainer)] if trainer else []
         lines += [self.env._("Mode: %s", mode)] if mode else []
-        lines += [self.env._("Place: %s", self.address_inline)] if self.address_inline else []
+        lines += [self.env._("Place: %s", self.contact_address_inline)] if self.contact_address_inline else []
         lines += [self.env._("Before you come: %s", course.prerequisites)] if course.prerequisites else []
         return lines
 

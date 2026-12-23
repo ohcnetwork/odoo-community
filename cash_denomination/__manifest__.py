@@ -13,14 +13,14 @@
         - Integration with Care system
     """,
     'category': 'Accounting',
-    'version': '19.0.1.0.0',
+    'version': '20.0.1.0.0',
     'depends': ['base', 'account', 'care_connector'],
     'data': [
-        'security/ir.model.access.csv',
         'views/cash_transfer_views.xml',
         'views/cash_session_views.xml',
         'views/res_company_views.xml',
         'views/account_payment_views.xml',
+        'security/ir.access.csv',
     ],
     'installable': True,
     'auto_install': False,

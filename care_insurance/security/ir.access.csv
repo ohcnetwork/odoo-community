@@ -1,0 +1,7 @@
+id,name,model_id,group_id/id,operation,domain
+insurance_company_company_rule,Insurance Company: Multi-Company,insurance.company,care_insurance.group_insurance_user,r,"['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]"
+insurance_company_company_rule_1,Insurance Company: Multi-Company,insurance.company,care_insurance.group_insurance_manager,crud,"['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]"
+insurance_claim_company_rule,Insurance Claim: Multi-Company,insurance.claim,care_insurance.group_insurance_user,cru,"[('company_id', 'in', company_ids)]"
+insurance_claim_company_rule_1,Insurance Claim: Multi-Company,insurance.claim,care_insurance.group_insurance_manager,crud,"[('company_id', 'in', company_ids)]"
+access_insurance_claim_category_user,insurance.claim.category.user,insurance.claim.category,care_insurance.group_insurance_user,crud,
+access_insurance_reject_wizard_user,insurance.reject.wizard.user,insurance.reject.wizard,care_insurance.group_insurance_user,crud,

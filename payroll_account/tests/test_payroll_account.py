@@ -42,13 +42,11 @@ class TestPayrollAccount(common.TransactionCase):
         self.payslip_action_id = self.ref("payroll.hr_payslip_menu")
 
         partner = self.env["res.partner"].create({"name": "Partner 12"})
-        bank = self.env["res.bank"].create({"name": "Test Bank"})
         self.res_partner_bank = self.env["res.partner.bank"].create(
             {
-                "acc_number": "001-9876543-21",
+                "account_number": "001-9876543-21",
                 "partner_id": partner.id,
-                "acc_type": "bank",
-                "bank_id": bank.id,
+                "bank_name": "Test Bank",
             }
         )
 
@@ -602,7 +600,7 @@ class TestPayrollAccount(common.TransactionCase):
         payslip.action_payslip_done()
         move = payslip.move_id
         move.journal_id.restrict_mode_hash_table = True
-        self.env["ir.config_parameter"].sudo().set_param(
+        self.env["ir.config_parameter"].sudo().set_bool(
             "payroll.allow_cancel_payslips", "True"
         )
         payslip.action_payslip_cancel()

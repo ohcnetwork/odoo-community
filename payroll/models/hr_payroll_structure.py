@@ -24,7 +24,7 @@ class HrPayrollStructure(models.Model):
     company_id = fields.Many2one(
         "res.company",
         string="Company",
-        required=True,
+        help="Empty means every company.",
         copy=False,
         default=lambda self: self.env.company,
     )
@@ -54,7 +54,7 @@ class HrPayrollStructure(models.Model):
         require = (
             self.env["ir.config_parameter"]
             .sudo()
-            .get_param("payroll.require_code_and_category")
+            .get_bool("payroll.require_code_and_category")
         )
         self.require_code = require
         return require

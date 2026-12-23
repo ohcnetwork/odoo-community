@@ -8,7 +8,7 @@
         - Track claim approval and reconciliation
         - Generate insurance voucher reports
     """,
-    "version": "19.0.1.0.0",
+    "version": "20.0.1.0.0",
     "category": "Accounting",
     "author": "Care",
     "license": "LGPL-3",
@@ -16,7 +16,6 @@
     "data": [
         # Security
         "security/insurance_security.xml",
-        "security/ir.model.access.csv",
         # Data
         "data/ir_sequence_data.xml",
         # Wizard
@@ -29,6 +28,7 @@
         # Reports
         "report/insurance_voucher_report.xml",
         "report/insurance_voucher_template.xml",
+        "security/ir.access.csv",
     ],
     "installable": True,
     "application": True,

@@ -1,4 +1,5 @@
 from odoo import fields, models
+from odoo.tools import SQL
 
 
 class CareOpenItem(models.Model):
@@ -22,8 +23,8 @@ class CareOpenItem(models.Model):
     currency_id = fields.Many2one("res.currency", readonly=True)
 
     @property
-    def _table_query(self):
-        return """
+    def _table_sql(self):
+        return SQL("""(
             SELECT item.*,
                    CASE WHEN days_late <= 0 THEN '0' WHEN days_late <= 30 THEN '1' WHEN days_late <= 60 THEN '2' WHEN days_late <= 90 THEN '3' ELSE '4' END AS age
               FROM (
@@ -39,4 +40,4 @@ class CareOpenItem(models.Model):
                  WHERE account.account_type IN ('liability_payable', 'asset_receivable')
                    AND line.parent_state = 'posted' AND line.amount_residual != 0
               ) item
-        """
+        )""")

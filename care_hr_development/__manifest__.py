@@ -8,18 +8,18 @@
 * Sessions invite the staff who need them, remind them, and record who came
 * A test and a feedback form after each session, and a report by course, department and period
 """,
-    "version": "19.0.1.0.0",
+    "version": "20.0.1.0.0",
     "category": "Human Resources",
     "author": "Open Healthcare Network",
     "license": "LGPL-3",
     "depends": ["care_hr", "hr_skills", "event", "survey"],
     "data": [
         "security/development_security.xml",
-        "security/ir.model.access.csv",
         "data/development_data.xml",
         "views/care_appraisal_views.xml",
         "views/care_training_views.xml",
         "views/menus.xml",
+        "security/ir.access.csv",
     ],
     "installable": True,
 }

@@ -1,6 +1,6 @@
-# Running Care on Odoo 19 Community
+# Running Care on Odoo 20 Community
 
-These add-ons run on Odoo 19 Community, without an Enterprise subscription. What came from Enterprise is replaced by
+These add-ons run on Odoo 20 Community, without an Enterprise subscription. What came from Enterprise is replaced by
 the add-ons below and by [OCA payroll](https://github.com/OCA/payroll) (LGPL-3).
 
 ## Start an instance

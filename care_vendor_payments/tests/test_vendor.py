@@ -1,4 +1,3 @@
-import base64
 import hashlib
 import hmac
 import json
@@ -28,7 +27,7 @@ class TestVendor(AccountTestInvoicingCommon, HttpCase):
         super().setUpClass()
         cls.company = cls.env.company
         cls.vendor = cls.env["res.partner"].create({"name": "MedSupply", "email": "bills@medsupply.example", "phone": "+919876543210", "care_payment_mode": "neft"})
-        cls.bank = cls.env["res.partner.bank"].create({"acc_number": "001122334455", "care_ifsc": "HDFC0001234", "partner_id": cls.vendor.id})
+        cls.bank = cls.env["res.partner.bank"].create({"account_number": "001122334455", "care_ifsc": "HDFC0001234", "partner_id": cls.vendor.id})
         cls.clerk = new_test_user(cls.env, "clerk", groups="account.group_account_invoice", company_id=cls.company.id)
         cls.today = date.today()
         # The scheduled job keeps each payment as it goes, which a test can't do
@@ -228,11 +227,11 @@ class TestVendor(AccountTestInvoicingCommon, HttpCase):
         self.assertEqual(self.env["mail.message"].search_count([("partner_ids", "in", self.vendor.ids)]), count)
 
     def test_bank_file(self):
-        self.bank.acc_holder_name = "=MedSupply"
+        self.bank.holder_name = "=MedSupply"
         payment = self._approved()
         action = payment.action_bank_file()
         attachment = self.env["ir.attachment"].browse(int(action["url"].split("/")[3].split("?")[0]))
-        self.assertIn("NEFT,1000.00,'=MedSupply,001122334455,HDFC0001234", base64.b64decode(attachment.datas).decode())
+        self.assertIn("NEFT,1000.00,'=MedSupply,001122334455,HDFC0001234", attachment.raw.content.decode())
 
     def test_payables_by_age(self):
         bill = self._bill()

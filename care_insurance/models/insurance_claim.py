@@ -219,7 +219,7 @@ class InsuranceClaim(models.Model):
         journal_id = (
             self.env["ir.config_parameter"]
             .sudo()
-            .get_param("care_insurance.default_journal_id", default=False)
+            .get_int("care_insurance.default_journal_id", default=False)
         )
         if journal_id:
             return self.env["account.journal"].browse(int(journal_id)).exists()
@@ -305,7 +305,7 @@ class InsuranceClaim(models.Model):
         insurance_tag = (
             self.env["ir.config_parameter"]
             .sudo()
-            .get_param("res.config.settings.insurance_tag_setting", default="")
+            .get_str("res.config.settings.insurance_tag_setting", default="")
         )
 
         if not insurance_tag:

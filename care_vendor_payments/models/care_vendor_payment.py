@@ -1,4 +1,3 @@
-import base64
 import csv
 import io
 import logging
@@ -180,7 +179,7 @@ class CareVendorPayment(models.Model):
             self._apply(result)
 
     def _idempotency_key(self):
-        uuid = self.env["ir.config_parameter"].sudo().get_param("database.uuid")
+        uuid = self.env["ir.config_parameter"].sudo().get_str("database.uuid")
         return f"{uuid}-{self.id}-{self.attempt}"
 
     def _gateway_reference(self):
@@ -284,10 +283,10 @@ class CareVendorPayment(models.Model):
         writer.writerow(["Reference", "Mode", "Amount", "Beneficiary", "Account Number", "IFSC", "Email", "Remarks"])
         for payment in payments:
             row = [
-                payment.name, payment.mode.upper(), f"{payment.amount:.2f}", payment.bank_id.acc_holder_name or payment.partner_id.name,
-                payment.bank_id.sanitized_acc_number, payment.bank_id._care_ifsc(), payment.partner_id.email or "", payment.bill_number or payment.move_id.name,
+                payment.name, payment.mode.upper(), f"{payment.amount:.2f}", payment.bank_id.holder_name or payment.partner_id.name,
+                payment.bank_id.sanitized_account_number, payment.bank_id._care_ifsc(), payment.partner_id.email or "", payment.bill_number or payment.move_id.name,
             ]
             # A supplier's name can't become a formula in the spreadsheet
             writer.writerow([f"'{value}" if value and value[0] in "=+-@" else value for value in row])
-        attachment = self.env["ir.attachment"].create({"name": f"supplier-payments-{fields.Date.today()}.csv", "datas": base64.b64encode(output.getvalue().encode()), "mimetype": "text/csv"})
+        attachment = self.env["ir.attachment"].create({"name": f"supplier-payments-{fields.Date.today()}.csv", "raw": output.getvalue().encode(), "mimetype": "text/csv"})
         return {"type": "ir.actions.act_url", "url": f"/web/content/{attachment.id}?download=true", "target": "self"}

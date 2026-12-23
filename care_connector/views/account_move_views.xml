@@ -15,16 +15,16 @@
                 <field name="x_identifier" readonly="1" />
                 <field name="x_created_by" readonly="1" />
             </xpath>
-            <xpath expr="//field[@name='invoice_line_ids']/list/field[@name='product_id']"
+            <xpath expr="//field[@name='invoice_line_ids']/list/column[@name='product_and_description']"
                 position="after">
                 <field name="x_care_id" readonly="1" />
             </xpath>
-            <xpath expr="//field[@name='invoice_line_ids']/list/field[@name='quantity']"
+            <xpath expr="//field[@name='invoice_line_ids']/list//field[@name='quantity']"
                 position="after">
                 <field name="received_qty" />
                 <field name="free_qty" />
             </xpath>
-            <xpath expr="//field[@name='invoice_line_ids']/list/field[@name='quantity']"
+            <xpath expr="//field[@name='invoice_line_ids']/list//field[@name='quantity']"
                 position="attributes">
                 <attribute name="column_invisible">True</attribute>
             </xpath>

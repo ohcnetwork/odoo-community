@@ -95,7 +95,7 @@ class InvoicePaymentUtility:
 
             # Check if this journal requires partner-level payment method validation
             icp = user_env['ir.config_parameter'].sudo()
-            restricted_journal_id = icp.get_param(
+            restricted_journal_id = icp.get_int(
                 'care_connector.care_credit_journal_id', default=False
             )
             requires_pml_validation = (

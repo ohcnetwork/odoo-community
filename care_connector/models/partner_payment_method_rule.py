@@ -39,7 +39,7 @@ class PartnerPaymentMethodRule(models.Model):
     @api.depends_context("uid")
     def _compute_restricted_journal_id(self):
         icp = self.env["ir.config_parameter"].sudo()
-        journal_id = icp.get_param(
+        journal_id = icp.get_int(
             "care_connector.care_credit_journal_id", default=False
         )
         journal_id = int(journal_id) if journal_id else False

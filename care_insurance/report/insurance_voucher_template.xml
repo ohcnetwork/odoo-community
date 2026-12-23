@@ -141,19 +141,19 @@
                                     <t t-foreach="included_categories" t-as="category">
                                         <tr style="border-bottom: 1px solid #e5e7eb;">
                                             <td class="text-center" style="border-right: 1px solid #e5e7eb; color: #111827;">
-                                                <t t-esc="sl_no"/>
+                                                <t t-out="sl_no"/>
                                             </td>
                                             <td style="border-right: 1px solid #e5e7eb; font-weight: 500; color: #111827;">
-                                                <t t-esc="category.category_name"/>
+                                                <t t-out="category.category_name"/>
                                             </td>
                                             <td class="text-center" style="border-right: 1px solid #e5e7eb; color: #111827;">
-                                                <span t-esc="'%.0f' % category.insurance_quantity"/>
+                                                <span t-out="'%.0f' % category.insurance_quantity"/>
                                             </td>
                                             <td class="text-end" style="border-right: 1px solid #e5e7eb; color: #111827;">
-                                                <span t-esc="'%.2f' % category.insurance_rate"/>
+                                                <span t-out="'%.2f' % category.insurance_rate"/>
                                             </td>
                                             <td class="text-end" style="color: #111827; font-weight: 600;">
-                                                <span t-esc="'%.2f' % category.insurance_amount"/>
+                                                <span t-out="'%.2f' % category.insurance_amount"/>
                                             </td>
                                         </tr>
                                         <t t-set="sl_no" t-value="sl_no + 1"/>
@@ -168,7 +168,7 @@
                                 <t t-set="insurance_total" t-value="sum(included_categories.mapped('insurance_amount'))"/>
                                 <div class="d-flex justify-content-between" style="width: 18rem; font-weight: 600; font-size: 1.125rem;">
                                     <span>Total Amount</span>
-                                    <span>₹<t t-esc="'%.2f' % insurance_total"/></span>
+                                    <span>₹<t t-out="'%.2f' % insurance_total"/></span>
                                 </div>
                                 <div style="padding: 0.25rem; border-top: 2px dashed #e5e7eb; width: 100%; margin: 0.5rem 0;"/>
                                 <t t-if="claim.approved_amount">
@@ -199,7 +199,7 @@
                         <!-- Signature -->
                         <div class="d-flex justify-content-between mt-5">
                             <div>
-                                <p style="font-size: 1rem; color: #374151;">Prepared By: <span t-esc="user.name"/></p>
+                                <p style="font-size: 1rem; color: #374151;">Prepared By: <span t-out="user.name"/></p>
                             </div>
                             <div class="text-end">
                                 <p style="font-size: 1rem; font-weight: 600; color: #111827;">
@@ -227,7 +227,7 @@
                                 <!-- LINE ITEMS Title -->
                                 <div class="mb-5" style="text-align: center;">
                                     <h2 style="font-size: 1.5rem; font-weight: 700; color: #111827; margin: 0;">
-                                        DISCHARGE BILL - <span t-esc="cat.category_name.upper()"/>
+                                        DISCHARGE BILL - <span t-out="cat.category_name.upper()"/>
                                     </h2>
                                 </div>
 
@@ -350,7 +350,7 @@
                                                 <t t-set="tax_inclusive_amount" t-value="line.price_subtotal * tax_multiplier * sign"/>
                                                 <tr style="border-bottom: 1px solid #e5e7eb;">
                                                     <td class="text-center" style="border-right: 1px solid #e5e7eb; color: #111827;">
-                                                        <t t-esc="line_no"/>
+                                                        <t t-out="line_no"/>
                                                     </td>
                                                     <td style="border-right: 1px solid #e5e7eb; color: #111827;">
                                                         <span t-field="line.move_id.name"/>
@@ -359,18 +359,18 @@
                                                         <span t-field="line.move_id.invoice_date" t-options='{"widget": "date", "format": "dd MMM yyyy"}'/>
                                                     </td>
                                                     <td style="border-right: 1px solid #e5e7eb; color: #111827;">
-                                                        <t t-esc="line.name or line.product_id.name"/>
+                                                        <t t-out="line.name or line.product_id.name"/>
                                                     </td>
                                                     <td class="text-center" style="border-right: 1px solid #e5e7eb; color: #111827;">
-                                                        <span t-esc="'%.2f' % (line.quantity * sign)"/>
+                                                        <span t-out="'%.2f' % (line.quantity * sign)"/>
                                                     </td>
                                                     <td class="text-end" style="border-right: 1px solid #e5e7eb; color: #111827;">
                                                         <!-- Tax-inclusive rate using line's actual tax -->
-                                                        <span t-esc="'%.2f' % tax_inclusive_rate"/>
+                                                        <span t-out="'%.2f' % tax_inclusive_rate"/>
                                                     </td>
                                                     <td class="text-end" style="color: #111827;">
                                                         <!-- Tax-inclusive amount using line's actual tax -->
-                                                        <span t-esc="'%.2f' % tax_inclusive_amount"/>
+                                                        <span t-out="'%.2f' % tax_inclusive_amount"/>
                                                     </td>
                                                 </tr>
                                                 <t t-set="line_no" t-value="line_no + 1"/>
@@ -383,7 +383,7 @@
                                                     Category Total (Incl. Tax):
                                                 </td>
                                                 <td class="text-end" style="font-weight: 600;">
-                                                    ₹<t t-esc="'%.2f' % line_total"/>
+                                                    ₹<t t-out="'%.2f' % line_total"/>
                                                 </td>
                                             </tr>
                                         </tfoot>

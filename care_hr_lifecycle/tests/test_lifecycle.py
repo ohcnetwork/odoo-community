@@ -1,8 +1,8 @@
-import base64
 from datetime import date, timedelta
 
 from odoo.exceptions import AccessError, UserError
 from odoo.tests import TransactionCase, new_test_user, tagged
+from odoo.tools.binary import BinaryBytes
 
 
 @tagged("post_install", "-at_install")
@@ -17,13 +17,13 @@ class TestLifecycle(TransactionCase):
         cls.head = cls.env["hr.employee"].create({"name": "Head", "user_id": cls.head_user.id})
         cls.job = cls.env["hr.job"].create({"name": "Staff Nurse", "department_id": cls.ward.id, "no_of_recruitment": 0})
         cls.nurse = cls.env["hr.employee"].create(
-            {"name": "Nurse", "user_id": cls.nurse_user.id, "department_id": cls.ward.id, "parent_id": cls.head.id, "job_id": cls.job.id}
+            {"name": "Nurse", "user_id": cls.nurse_user.id, "department_id": cls.ward.id, "parent_id": cls.head.id, "job_id": cls.job.id, "date_version": date.today() - timedelta(days=30)}
         )
 
     def _finish(self, checklist, skip=()):
         for step in checklist.step_ids.filtered(lambda step: step.mandatory and step.name not in skip):
             if step.needs_document:
-                step.document = base64.b64encode(b"scan")
+                step.document = BinaryBytes(b"scan")
             if not step.survey_id:
                 step.action_done()
 

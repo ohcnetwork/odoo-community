@@ -8,20 +8,19 @@
 * Emails and text messages to suppliers when a bill is accepted, a payment is planned, made or delayed
 * What is owed to suppliers and by customers, by how late it is
 """,
-    "version": "19.0.1.0.0",
+    "version": "20.0.1.0.0",
     "category": "Accounting/Accounting",
     "author": "Open Healthcare Network",
     "license": "LGPL-3",
     "depends": ["care_connector", "account", "sms"],
     "data": [
-        "security/ir.model.access.csv",
-        "security/vendor_security.xml",
         "data/vendor_data.xml",
         "views/care_bill_rule_views.xml",
         "views/care_vendor_payment_views.xml",
         "views/care_open_item_views.xml",
         "views/inherited_views.xml",
         "views/res_config_settings_views.xml",
+        "security/ir.access.csv",
     ],
     "installable": True,
 }

@@ -3,13 +3,14 @@
 import logging
 import math
 from datetime import date, datetime, time
+from zoneinfo import ZoneInfo
 
 import babel
 from dateutil.relativedelta import relativedelta
-from pytz import timezone
 
 from odoo import api, fields, models
 from odoo.exceptions import UserError, ValidationError
+from odoo.tools.date_utils import localized
 
 from .base_browsable import (
     BaseBrowsableObject,
@@ -162,14 +163,14 @@ class HrPayslip(models.Model):
         self.allow_cancel_payslips = (
             self.env["ir.config_parameter"]
             .sudo()
-            .get_param("payroll.allow_cancel_payslips")
+            .get_bool("payroll.allow_cancel_payslips")
         )
 
     def _compute_prevent_compute_on_confirm(self):
         self.prevent_compute_on_confirm = (
             self.env["ir.config_parameter"]
             .sudo()
-            .get_param("payroll.prevent_compute_on_confirm")
+            .get_bool("payroll.prevent_compute_on_confirm")
         )
 
     @api.depends("line_ids", "hide_child_lines", "hide_invisible_lines")
@@ -328,6 +329,22 @@ class HrPayslip(models.Model):
             res.append(attendances)
         return res
 
+    @api.model
+    def _list_leaves(self, employee, day_from, day_to, calendar):
+        """
+        Leave that falls in working hours, as [(day, hours, resource.calendar.leaves)].
+        Odoo had this as `list_leaves` on the employee until version 19.
+        """
+        resource = employee.resource_id
+        period = (localized(day_from), localized(day_to))
+        resources_per_tz = resource._get_resources_per_tz()
+        attendances = calendar._attendance_intervals_batch(*period, resources_per_tz)
+        leaves = calendar._leave_intervals_batch(*period, resources_per_tz)
+        return [
+            (start.date(), (stop - start).total_seconds() / 3600, leave)
+            for start, stop, leave in leaves[resource.id] & attendances[resource.id]
+        ]
+
     def _compute_leave_days(self, contract, day_from, day_to):
         """
         Leave days computation
@@ -335,31 +352,23 @@ class HrPayslip(models.Model):
         of the payslip. One record per leave type.
         """
         leaves_positive = (
-            self.env["ir.config_parameter"].sudo().get_param("payroll.leaves_positive")
+            self.env["ir.config_parameter"].sudo().get_bool("payroll.leaves_positive")
         )
         leaves = {}
         calendar = contract.resource_calendar_id
-        tz = timezone(calendar.tz or contract.employee_id.tz or "UTC")
-        day_leave_intervals = contract.employee_id.list_leaves(
-            day_from, day_to, calendar=contract.resource_calendar_id
+        tz = ZoneInfo(contract.employee_id.tz or contract.company_id.tz or "UTC")
+        day_leave_intervals = self._list_leaves(
+            contract.employee_id, day_from, day_to, calendar
         )
         for day, hours, leave in day_leave_intervals:
             holiday = leave[:1].holiday_id
             current_leave_struct = leaves.setdefault(
-                holiday.holiday_status_id,
+                holiday.work_entry_type_id,
                 {
-                    "name": holiday.holiday_status_id.name
+                    "name": holiday.work_entry_type_id.name
                     or self.env._("Global Leaves"),
-                    "sequence": getattr(
-                        getattr(holiday.holiday_status_id, "work_entry_type_id", None),
-                        "sequence",
-                        5,
-                    ),
-                    "code": getattr(
-                        getattr(holiday.holiday_status_id, "work_entry_type_id", None),
-                        "code",
-                        "GLOBAL",
-                    ),
+                    "sequence": holiday.work_entry_type_id.sequence or 5,
+                    "code": holiday.work_entry_type_id.code or "GLOBAL",
                     "number_of_days": 0.0,
                     "number_of_hours": 0.0,
                     "contract_id": contract.id,
@@ -370,8 +379,8 @@ class HrPayslip(models.Model):
             else:
                 current_leave_struct["number_of_hours"] -= hours
             work_hours = calendar.get_work_hours_count(
-                tz.localize(datetime.combine(day, time.min)),
-                tz.localize(datetime.combine(day, time.max)),
+                datetime.combine(day, time.min, tz),
+                datetime.combine(day, time.max, tz),
                 compute_leaves=False,
             )
             if work_hours:

@@ -4,7 +4,6 @@ from datetime import timedelta
 
 from odoo.fields import Date
 from odoo.tests import Form
-from odoo.tools import test_reports
 
 from .common import TestPayslipBase
 
@@ -163,14 +162,17 @@ class TestPayslipFlow(TestPayslipBase):
             "active_ids": [self.register_hra.id],
             "discard_logo_check": True,
         }
-        test_reports.try_report_action(
-            self.env.cr,
-            self.env.uid,
-            "action_payslip_lines_contribution_register",
-            context=context,
-            our_module="payroll",
+        wizard = (
+            self.env["payslip.lines.contribution.register"]
+            .with_context(**context)
+            .create({})
         )
-        # FIXME: try_report_action is not used anymore in the Odoo codebase
+        action = wizard.print_report()
+        self.env["ir.actions.report"].with_context(**context)._render_qweb_html(
+            "payroll.action_contribution_register",
+            self.register_hra.ids,
+            data=action["data"],
+        )
 
     def test_contract_qty(self):
         # I set the test rule to detect contract count

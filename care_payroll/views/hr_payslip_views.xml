@@ -101,7 +101,7 @@
                 <field name="care_gross"/>
                 <field name="care_deductions"/>
                 <field name="care_net"/>
-                <button name="action_care_download" type="object" string="Download" icon="fa-download"/>
+                <button name="action_care_download" type="object" string="Download" icon="download"/>
             </list>
         </field>
     </record>

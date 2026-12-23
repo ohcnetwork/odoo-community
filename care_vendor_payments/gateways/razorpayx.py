@@ -37,12 +37,12 @@ class RazorpayXGateway(ManualGateway):
 
     def send(self, payment):
         partner = payment.partner_id
-        name = (payment.bank_id.acc_holder_name or partner.name)[:50].strip()
+        name = (payment.bank_id.holder_name or partner.name)[:50].strip()
         if payment.mode == "upi":
             account = {"account_type": "vpa", "vpa": {"address": payment.upi_id}}
         else:
             bank = payment.bank_id
-            account = {"account_type": "bank_account", "bank_account": {"name": name, "ifsc": bank._care_ifsc(), "account_number": bank.sanitized_acc_number}}
+            account = {"account_type": "bank_account", "bank_account": {"name": name, "ifsc": bank._care_ifsc(), "account_number": bank.sanitized_account_number}}
         contact = {"name": name, "type": "vendor", "reference_id": f"partner-{partner.id}"}
         if partner.email:
             contact["email"] = partner.email

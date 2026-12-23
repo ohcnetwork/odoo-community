@@ -1,5 +1,6 @@
 from odoo import http
-from odoo.http import content_disposition, request
+from odoo.http import request
+from odoo.http.stream import content_disposition
 
 from odoo.addons.care_hr.controllers.employee import care_api, find_employee
 

@@ -31,6 +31,10 @@ class HrPayslip(models.Model):
         """
         contracts = self._care_contracts(contracts, date_from, date_to)
         lines = super().get_worked_day_lines(contracts, date_from, date_to)
+        for line in lines:
+            # Leave comes with the code of its type, which a hospital may well have called LOP
+            if line["code"] in ("MONTH", "LOP", "OVERTIME"):
+                line["code"] = f"LEAVE_{line['code']}"
         start, end = datetime.combine(date_from, time.min), datetime.combine(date_to, time.max)
         for contract in contracts.filtered("resource_calendar_id"):
             employee, calendar = contract.employee_id, contract.resource_calendar_id
@@ -60,23 +64,25 @@ class HrPayslip(models.Model):
 
             unpaid_hours = sum(
                 hours
-                for _day, hours, leave in employee.list_leaves(employed_from, employed_to, calendar=calendar)
-                if leave[:1].holiday_id.holiday_status_id.unpaid
+                for _day, hours, leave in self._list_leaves(employee, employed_from, employed_to, calendar)
+                if (kind := leave[:1].holiday_id.work_entry_type_id) and (kind.unpaid or not kind.amount_rate)
             )
             if unpaid_hours:
                 hours_per_day = month["hours"] / month["days"] if month["days"] else 8
                 add("LOP", _("Loss of pay"), unpaid_hours / hours_per_day, unpaid_hours, 90)
 
-            overtime = self.env["hr.attendance.overtime.line"].sudo().search(
+            # Odoo's time rules split the extra hours of a validated attendance into an attendance of their own.
+            # Rules can also record missing hours. Those are for HR to handle as leave.
+            overtime = self.env["hr.attendance"].sudo().search(
                 [
                     ("employee_id", "=", employee.id),
                     ("date", ">=", employed_from.date()),
                     ("date", "<=", employed_to.date()),
-                    ("status", "=", "approved"),
+                    ("state", "=", "validated"),
+                    ("time_rule_id.threshold_operator", "=", "exceed"),
                 ]
             )
-            # Attendance also stores missing hours as negative overtime. Those are for HR to handle as leave.
-            extra_hours = sum(hours for hours in overtime.mapped("manual_duration") if hours > 0)
+            extra_hours = sum(overtime.mapped("worked_hours"))
             if extra_hours:
                 add("OVERTIME", _("Approved overtime"), 0, extra_hours, 95)
         return lines
@@ -187,13 +193,6 @@ class HrPayslip(models.Model):
     def action_care_download(self):
         self.ensure_one()
         return {"type": "ir.actions.act_url", "url": f"/care/payslip/{self.id}.pdf", "target": "new"}
-
-
-class HrPayrollStructure(models.Model):
-    _inherit = "hr.payroll.structure"
-
-    # Empty means every company, so facilities kept as separate companies can share the Indian structure
-    company_id = fields.Many2one(required=False)
 
 
 class HrPayslipLine(models.Model):

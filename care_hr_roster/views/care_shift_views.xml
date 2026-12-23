@@ -137,7 +137,7 @@
                 <field name="end"/>
                 <field name="department_id"/>
                 <field name="note"/>
-                <button name="action_request_change" type="object" string="Swap or Change" icon="fa-exchange"/>
+                <button name="action_request_change" type="object" string="Swap or Change" icon="swap_horiz"/>
             </list>
         </field>
     </record>

@@ -1,0 +1,19 @@
+id,name,model_id,group_id/id,operation,domain
+access_care_shift_type_user,care_shift_type user,care.shift.type,base.group_user,r,
+access_care_shift_type_mgr,care_shift_type mgr,care.shift.type,care_hr_roster.group_roster_manager,crud,
+access_care_duty_rule_user,care_duty_rule user,care.duty.rule,base.group_user,r,
+access_care_duty_rule_mgr,care_duty_rule mgr,care.duty.rule,care_hr_roster.group_roster_manager,crud,
+access_care_staffing_need_mgr,care_staffing_need mgr,care.staffing.need,care_hr_roster.group_roster_manager,crud,
+shift_staff_rule,Shift: published ones of my department,care.shift,base.group_user,r,"[('state', '=', 'published'), '|', ('user_id', '=', user.id), ('department_id', 'in', user.employee_ids.department_id.ids)]"
+shift_department_rule,Shift: departments I manage,care.shift,base.group_user,crud,"[('department_id.manager_id.user_id', '=', user.id)]"
+shift_manager_rule,Shift: roster managers,care.shift,care_hr_roster.group_roster_manager,crud,
+shift_company_rule,Shift: multi-company,care.shift,,crud,"[('company_id', 'in', company_ids)]"
+preference_staff_rule,Shift preference: mine,care.shift.preference,base.group_user,crud,"[('employee_id.user_id', '=', user.id)]"
+preference_manager_rule,Shift preference: roster managers,care.shift.preference,care_hr_roster.group_roster_manager,crud,
+swap_staff_rule,"Shift change: mine, asked of me, or of a department I manage",care.shift.swap,base.group_user,cru,"['|', '|', ('employee_id.user_id', '=', user.id), ('colleague_id.user_id', '=', user.id), ('department_id.manager_id.user_id', '=', user.id)]"
+swap_manager_rule,Shift change: roster managers,care.shift.swap,care_hr_roster.group_roster_manager,crud,
+announcement_staff_rule,Announcement: published to me,care.staff.announcement,base.group_user,r,"[('published_on', '!=', False), ('company_id', 'in', company_ids), '|', ('department_ids', '=', False), ('department_ids', 'parent_of', user.employee_ids.department_id.ids)]"
+announcement_manager_rule,Announcement: roster managers,care.staff.announcement,care_hr_roster.group_roster_manager,crud,"[('company_id', 'in', company_ids)]"
+access_care_workload_mgr,care_workload mgr,care.workload,care_hr_roster.group_roster_manager,crud,
+access_care_staffing_forecast_mgr,care_staffing_forecast mgr,care.staffing.forecast,care_hr_roster.group_roster_manager,crud,
+access_care_roster_generate_user,care_roster_generate user,care.roster.generate,base.group_user,crud,

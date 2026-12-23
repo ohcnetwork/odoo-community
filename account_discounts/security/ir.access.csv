@@ -1,0 +1,3 @@
+id,name,model_id,group_id/id,operation,domain
+access_account_discount_group_user,account.discount.group.user,account.discount.group,account.group_account_user,r,
+access_account_discount_group_manager,account.discount.group.manager,account.discount.group,account.group_account_manager,crud,

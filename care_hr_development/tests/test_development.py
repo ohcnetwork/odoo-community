@@ -111,7 +111,7 @@ class TestDevelopment(TransactionCase):
         self.assertEqual({form["title"] for form in self.nurse._care_self_service()["forms"]}, {"BLS test", "Training feedback"})
         registration.sudo().care_test_id._save_lines(test.question_ids, test.question_ids.suggested_answer_ids[0].id)
         registration.sudo().care_test_id._mark_done()
-        for question, value in zip(registration.care_feedback_id.survey_id.question_ids, (4, 4, ""), strict=True):
+        for question, value in zip(registration.sudo().care_feedback_id.survey_id.question_ids, (4, 4, ""), strict=True):
             registration.sudo().care_feedback_id._save_lines(question, value)
         registration.sudo().care_feedback_id._mark_done()
         self.assertEqual((registration.care_test_state, registration.care_test_score, registration.care_feedback_score), ("passed", 100, 80))

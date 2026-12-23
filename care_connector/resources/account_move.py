@@ -218,7 +218,7 @@ class AccountUtility:
 
             # Get invoice rounding setting
             icp = user_env["ir.config_parameter"].sudo()
-            rounding_id = icp.get_param(
+            rounding_id = icp.get_int(
                 "care_connector.invoice_cash_rounding_id", default=False
             )
 

@@ -1,5 +1,6 @@
 from odoo import http
 from odoo.http import request
+from odoo.http.session import authenticate
 import base64
 
 
@@ -17,7 +18,7 @@ class UserAuthentication:
                 'login': username,
                 'password': password
             }
-            auth_info = request.session.authenticate(request.env, credential)
+            auth_info = authenticate(request.session, request.env, credential)
             if not auth_info or not auth_info.get('uid'):
                 raise ValueError("Invalid username or password")
 

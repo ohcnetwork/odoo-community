@@ -37,7 +37,7 @@
                 <sheet>
                     <div class="oe_button_box" name="button_box">
                         <button name="action_view_journal_entry" type="object" 
-                            class="oe_stat_button" icon="fa-book"
+                            class="oe_stat_button" icon="book"
                             invisible="not journal_entry_id">
                             <span>Journal Entry</span>
                         </button>

@@ -21,21 +21,21 @@ class ResConfigSettings(models.TransientModel):
     def get_values(self):
         res = super().get_values()
         icp = self.env["ir.config_parameter"].sudo()
-        res["insurance_tag_setting"] = icp.get_param(
+        res["insurance_tag_setting"] = icp.get_str(
             "res.config.settings.insurance_tag_setting", default=""
         )
-        journal_id = icp.get_param("care_insurance.default_journal_id", default=False)
+        journal_id = icp.get_int("care_insurance.default_journal_id", default=False)
         res["insurance_default_journal_id"] = int(journal_id) if journal_id else False
         return res
 
     def set_values(self):
         super().set_values()
         icp = self.env["ir.config_parameter"].sudo()
-        icp.set_param(
+        icp.set_str(
             "res.config.settings.insurance_tag_setting",
             self.insurance_tag_setting or "",
         )
-        icp.set_param(
+        icp.set_int(
             "care_insurance.default_journal_id",
             self.insurance_default_journal_id.id
             if self.insurance_default_journal_id

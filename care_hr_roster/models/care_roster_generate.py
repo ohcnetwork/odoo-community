@@ -57,7 +57,7 @@ class CareRosterGenerate(models.TransientModel):
         leaves = Shift._leave_by_employee(employees, self.date_from, self.date_to)
         preferences = self.env["care.shift.preference"].search([("employee_id", "in", employees.ids)]).grouped("employee_id")
         slots = defaultdict(list, {key: [slot for _id, slot in value] for key, value in Shift._slots_by_employee(employees, self.date_from, self.date_to).items()})
-        tz = company.resource_calendar_id.tz or "UTC"
+        tz = company.tz or "UTC"
         no_preference = self.env["care.shift.preference"]
 
         gaps = []

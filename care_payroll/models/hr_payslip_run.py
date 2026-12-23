@@ -1,8 +1,8 @@
-import base64
 from collections import defaultdict
 
 from odoo import _, fields, models
 from odoo.exceptions import UserError
+from odoo.tools.binary import BinaryBytes
 
 
 class HrPayslipRun(models.Model):
@@ -67,7 +67,7 @@ class HrPayslipRun(models.Model):
         content = "\n".join("#~#".join(map(str, row)) for row in rows)
         self.write(
             {
-                "care_ecr_file": base64.b64encode(content.encode()),
+                "care_ecr_file": BinaryBytes(content.encode()),
                 "care_ecr_name": f"ECR-{self.date_start:%Y-%m}.txt",
             }
         )

@@ -11,14 +11,13 @@ A duty roster for Odoo Community, where Enterprise's Planning app isn't availabl
 * Publishing tells staff about their shifts, and announcements reach whole departments
 * The planned roster against attendance, and the staff needed in the coming weeks from past workload
 """,
-    "version": "19.0.1.0.0",
+    "version": "20.0.1.0.0",
     "category": "Human Resources",
     "author": "Open Healthcare Network",
     "license": "LGPL-3",
     "depends": ["care_hr", "hr_attendance", "hr_holidays", "hr_skills"],
     "data": [
         "security/roster_security.xml",
-        "security/ir.model.access.csv",
         "data/roster_data.xml",
         "report/roster_report.xml",
         "views/care_shift_views.xml",
@@ -26,6 +25,7 @@ A duty roster for Odoo Community, where Enterprise's Planning app isn't availabl
         "views/care_staffing_views.xml",
         "views/roster_setup_views.xml",
         "views/menus.xml",
+        "security/ir.access.csv",
     ],
     "application": True,
     "installable": True,

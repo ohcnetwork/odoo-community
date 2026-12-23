@@ -60,7 +60,7 @@ class CareShift(models.Model):
             shift.display_name = f"{shift.shift_type_id.code or ''} {shift.employee_id.name or self.env._('Open shift')}".strip()
 
     def _tz(self):
-        return self.department_id.company_id.resource_calendar_id.tz or self.company_id.resource_calendar_id.tz or "UTC"
+        return self.department_id.company_id.tz or self.company_id.tz or "UTC"
 
     @api.depends("shift_type_id.start_hour", "shift_type_id.end_hour", "shift_type_id.hours", "date")
     def _compute_times(self):
@@ -99,8 +99,8 @@ class CareShift(models.Model):
         ]
         for leave in self.env["hr.leave"].sudo().search(domain):
             start, end = leave.date_from, leave.date_to
-            if leave.leave_type_request_unit == "day" or not (leave.request_unit_half or leave.request_unit_hours):
-                zone = pytz.timezone(leave.employee_id.company_id.resource_calendar_id.tz or "UTC")
+            if leave.request_duration == "full":
+                zone = pytz.timezone(leave.employee_id.company_id.tz or "UTC")
                 days = (leave.request_date_from, leave.request_date_to + timedelta(days=1))
                 start, end = (zone.localize(datetime.combine(day, time.min)).astimezone(pytz.utc).replace(tzinfo=None) for day in days)
             leaves[leave.employee_id.id].append((start, end))

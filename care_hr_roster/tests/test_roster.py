@@ -14,7 +14,7 @@ class TestRoster(TransactionCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.env.company.resource_calendar_id.tz = "Asia/Kolkata"
+        cls.env.company.tz = "Asia/Kolkata"
         cls.morning, cls.evening, cls.night = (cls.env.ref(f"care_hr_roster.shift_{name}") for name in ("morning", "evening", "night"))
         cls.rule = cls.env.ref("care_hr_roster.duty_rule_default")
         cls.head_user = new_test_user(cls.env, "head.nurse", groups="base.group_user")
@@ -87,9 +87,9 @@ class TestRoster(TransactionCase):
         Need.create({"department_id": self.ward.id, "shift_type_id": self.night.id, "minimum": 1})
         Need.create({"department_id": self.ward.id, "shift_type_id": self.evening.id, "minimum": 1, "weekday": "2", "job_id": icu.id})
         self.env["care.shift.preference"].create({"employee_id": self.nurses[1].id, "kind": "off", "weekday": "0"})
-        leave_type = self.env["hr.leave.type"].create({"name": "Casual", "requires_allocation": False})
+        leave_type = self.env["hr.work.entry.type"].create({"name": "Casual", "code": "CASUAL", "count_as": "absence", "requires_allocation": False})
         self.env["hr.leave"].create(
-            {"employee_id": self.nurses[2].id, "holiday_status_id": leave_type.id, "request_date_from": MONDAY, "request_date_to": MONDAY + timedelta(days=2)}
+            {"employee_id": self.nurses[2].id, "work_entry_type_id": leave_type.id, "request_date_from": MONDAY, "request_date_to": MONDAY + timedelta(days=2)}
         )._action_validate()
 
         shifts = self._generate(self.head_user)

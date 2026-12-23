@@ -110,8 +110,8 @@
                             <field name="note"/>
                             <field name="done" widget="boolean"/>
                             <button name="action_open_form" type="object" string="Open Form" invisible="not survey_id or done"/>
-                            <button name="action_done" type="object" string="Done" icon="fa-check" invisible="done"/>
-                            <button name="action_reopen" type="object" string="Reopen" icon="fa-undo" invisible="not done" groups="hr.group_hr_user"/>
+                            <button name="action_done" type="object" string="Done" icon="check" invisible="done"/>
+                            <button name="action_reopen" type="object" string="Reopen" icon="undo" invisible="not done" groups="hr.group_hr_user"/>
                         </list>
                     </field>
                     <field name="note" placeholder="Notes, for example from the exit interview" groups="hr.group_hr_user"/>
@@ -183,7 +183,7 @@
                 <field name="survey_id" column_invisible="1"/>
                 <field name="note"/>
                 <button name="action_open_form" type="object" string="Open Form" invisible="not survey_id"/>
-                <button name="action_done" type="object" string="Done" icon="fa-check" invisible="survey_id"/>
+                <button name="action_done" type="object" string="Done" icon="check" invisible="survey_id"/>
             </list>
         </field>
     </record>

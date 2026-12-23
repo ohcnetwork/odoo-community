@@ -23,7 +23,7 @@
                 <sheet>
                     <div class="oe_button_box" name="button_box">
                         <button name="action_view_claims" type="object"
-                                class="oe_stat_button" icon="fa-file-text-o"
+                                class="oe_stat_button" icon="article"
                                 invisible="claim_count == 0">
                             <field name="claim_count" widget="statinfo" string="Claims"/>
                         </button>

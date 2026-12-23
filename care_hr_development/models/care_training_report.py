@@ -1,4 +1,5 @@
 from odoo import fields, models
+from odoo.tools import SQL
 
 
 class CareTrainingReport(models.Model):
@@ -28,8 +29,8 @@ class CareTrainingReport(models.Model):
     feedback_score = fields.Float(string="Feedback (%)", readonly=True, aggregator="avg")
 
     @property
-    def _table_query(self):
-        return """
+    def _table_sql(self):
+        return SQL("""(
             SELECT r.id, e.date_begin::date AS date, r.event_id, c.id AS course_id, c.kind, e.care_trainer_id AS trainer_id,
                    r.care_employee_id AS employee_id, v.department_id, e.company_id,
                    1 AS invited,
@@ -44,4 +45,4 @@ class CareTrainingReport(models.Model):
               JOIN hr_employee emp ON emp.id = r.care_employee_id
          LEFT JOIN hr_version v ON v.id = emp.current_version_id
              WHERE r.state != 'cancel' AND r.active
-        """
+        )""")

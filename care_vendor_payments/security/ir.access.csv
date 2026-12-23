@@ -1,0 +1,10 @@
+id,name,model_id,group_id/id,operation,domain
+access_care_bill_rule_invoice,care_bill_rule invoice,care.bill.rule,account.group_account_invoice,r,
+access_care_bill_rule_manager,care_bill_rule manager,care.bill.rule,account.group_account_manager,crud,
+care_bill_rule_company_rule,care_bill_rule: multi-company,care.bill.rule,,crud,"[('company_id', 'in', company_ids + [False])]"
+access_care_vendor_payment_readonly,care_vendor_payment readonly,care.vendor.payment,account.group_account_readonly,r,
+access_care_vendor_payment_invoice,care_vendor_payment invoice,care.vendor.payment,account.group_account_invoice,crud,
+care_vendor_payment_company_rule,care_vendor_payment: multi-company,care.vendor.payment,,crud,"[('company_id', 'in', company_ids)]"
+access_care_open_item_readonly,care_open_item readonly,care.open.item,account.group_account_readonly,r,
+access_care_open_item_invoice,care_open_item invoice,care.open.item,account.group_account_invoice,r,
+care_open_item_company_rule,care_open_item: multi-company,care.open.item,,crud,"[('company_id', 'in', company_ids)]"

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <!-- Odoo has no rule for India, so without this one attendance never counts as overtime -->
+    <record id="time_rule_overtime_india" model="hr.time.rule">
+        <field name="name">Overtime: more than the day's schedule</field>
+        <field name="country_id" ref="base.in"/>
+        <field name="working_hours_mode">schedule_day</field>
+        <field name="calendar_source">employee</field>
+        <field name="condition_work_entry_type_ids" eval="[(6, 0, [ref('hr_work_entry.in_work_entry_type_attendance')])]"/>
+        <field name="work_entry_type_id" ref="hr_work_entry.in_work_entry_type_overtime"/>
+    </record>
+</odoo>

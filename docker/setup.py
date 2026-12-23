@@ -33,6 +33,11 @@ def journal(code, name, journal_type):
     return found
 
 
+if os.environ.get("ODOO_URL"):
+    # The address in emails. Without the freeze, the admin's next sign-in replaces it with the address they used
+    env["ir.config_parameter"].set_param("web.base.url", os.environ["ODOO_URL"])
+    env["ir.config_parameter"].set_param("web.base.url.freeze", "True")
+
 journal("cash", "Cash", "cash")
 journal("credit", "Care of Account", "bank")
 bank = journal("bank", "Bank", "bank")

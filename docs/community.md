@@ -11,15 +11,14 @@ export ODOO_ADMIN_PASSWORD=...    # the Odoo admin
 docker compose up -d --build
 ```
 
-`odoo-setup` creates the database for an Indian company, installs every add-on, sets the
-passwords, adds the journals and payment methods Care pays into (cash, bank, card, debit card, UPI and Care of Account), and
-stops. Odoo then
+`odoo-setup` creates the database for an Indian company, installs every add-on, sets the passwords, adds the journals
+and payment methods Care pays into (cash, bank, card, debit card, UPI and Care of Account), and stops. Odoo then
 starts on port 8069. The same command updates an existing instance. Data is kept in the volumes `odoo-db` and
 `odoo-data`; `docker compose down -v` deletes them.
 
-Optional: `ODOO_PORT`, `ODOO_DB` (default `odoo`), `CARE_ODOO_USERNAME` (default `care-integration`),
-`ODOO_DB_PASSWORD`, and `ODOO_MODULES`, a comma-separated list that replaces the full one. Put HTTPS in front of it
-before real use.
+Optional: `ODOO_URL` (the address staff open, such as `https://odoo.example.org`; links in emails use it),
+`ODOO_PORT`, `ODOO_DB` (default `odoo`), `CARE_ODOO_USERNAME` (default `care-integration`), `ODOO_DB_PASSWORD`, and
+`ODOO_MODULES`, a comma-separated list that replaces the full one. Put HTTPS in front of it before real use.
 
 Then add the [care_odoo_community](../care_plugin) plugin to Care. Its README has the entry for `plug_config.py` and every
 setting. It needs these from here:
@@ -91,6 +90,6 @@ Don't install these next to the Enterprise add-ons they replace: Payroll, Planni
 ## Tests
 
 ```bash
-docker compose run --rm --no-deps -v "$PWD:/mnt/extra-addons:ro" odoo-setup \
+docker compose run --rm --no-deps -v "$PWD:/mnt/care-addons:ro" odoo-setup \
   odoo -d test -i care_vendor_payments --test-tags /care_vendor_payments --stop-after-init
 ```

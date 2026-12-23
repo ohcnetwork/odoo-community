@@ -12,6 +12,7 @@ RUN mkdir -p /mnt/oca/payroll \
     && tar -xzf /tmp/payroll.tar.gz -C /mnt/oca/payroll --strip-components=1 \
     && rm /tmp/payroll.tar.gz /tmp/requirements.txt
 
-COPY --chown=odoo:odoo . /mnt/extra-addons
+# Not /mnt/extra-addons: the base image makes that a volume, and Docker would keep the old add-ons there on updates
+COPY --chown=odoo:odoo . /mnt/care-addons
 COPY docker/odoo.conf /etc/odoo/odoo.conf
 USER odoo

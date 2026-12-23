@@ -15,4 +15,4 @@ if [ -z "$exists" ]; then
     echo 'env.company.country_id = env.ref("base.in"); env.cr.commit()' | run shell -d "$ODOO_DB" --no-http
 fi
 run -d "$ODOO_DB" -i "$MODULES" -u "$MODULES" --stop-after-init
-run shell -d "$ODOO_DB" --no-http < /mnt/extra-addons/docker/setup.py
+run shell -d "$ODOO_DB" --no-http < /mnt/care-addons/docker/setup.py

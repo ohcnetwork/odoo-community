@@ -226,3 +226,16 @@ class TestRoster(TransactionCase):
         html, _type = self.env["ir.actions.report"]._render_qweb_html("care_hr_roster.roster_document", shifts.ids)
         self.assertIn(b"Ward 1", html)
         self.assertIn(self.nurses[0].staff_number.encode(), html)
+
+    def test_staff_given_access_can_ask_for_leave(self):
+        nurse, user = self.nurses[0], self.users[0]
+        user.email = "nurse.0@example.com"
+        Leave = self.env["hr.leave"].with_user(user)
+        with self.assertRaises(AccessError):
+            Leave.search([])
+        nurse.action_care_give_access()
+        casual = self.env["hr.work.entry.type"].create({"name": "Casual", "code": "CASUAL", "count_as": "absence", "requires_allocation": False})
+        leave = Leave.create({"employee_id": nurse.id, "work_entry_type_id": casual.id, "request_date_from": MONDAY, "request_date_to": MONDAY})
+        self.assertEqual(leave.employee_id, nurse)
+        self.assertEqual(Leave.search([]), leave)
+        self.assertFalse(user.has_group("hr_holidays.group_hr_holidays_user"))

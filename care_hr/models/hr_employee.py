@@ -132,6 +132,9 @@ class HrEmployee(models.Model):
                 raise UserError(_("Add an email address for %s first: the invitation goes there.", employee.name))
             if user.share:
                 user.group_ids = [(6, 0, self.env.ref("base.group_user").ids)]
+            # Asking for leave is a right of its own. Odoo gives it to new users only, not to the ones Care made
+            if leave := self.env.ref("hr_holidays.group_hr_holidays_employee", raise_if_not_found=False):
+                user.group_ids = [(4, leave.id)]
             user.action_reset_password()
 
 

@@ -1,3 +1,4 @@
+import { ODOO_API } from "@/lib/odooApi";
 import { HttpMethod, Type } from "@/lib/request";
 
 import {
@@ -10,19 +11,19 @@ import {
 
 export default {
   openSession: {
-    path: "/api/care_odoo/facility/{facilityId}/cash-session/",
+    path: `${ODOO_API}/facility/{facilityId}/cash-session/`,
     method: HttpMethod.POST,
     TResponse: Type<SessionResponse>(),
     TRequest: Type<OpenSessionRequest>(),
   },
   closeSession: {
-    path: "/api/care_odoo/facility/{facilityId}/cash-session/close/",
+    path: `${ODOO_API}/facility/{facilityId}/cash-session/close/`,
     method: HttpMethod.PUT,
     TResponse: Type<SessionResponse>(),
     TRequest: Type<CloseSessionRequest>(),
   },
   getCurrentSession: {
-    path: "/api/care_odoo/facility/{facilityId}/cash-session/current/",
+    path: `${ODOO_API}/facility/{facilityId}/cash-session/current/`,
     method: HttpMethod.POST,
     TResponse: Type<SessionResponse>(),
     TRequest: Type<{
@@ -30,12 +31,12 @@ export default {
     }>(),
   },
   listSessions: {
-    path: "/api/care_odoo/facility/{facilityId}/cash-session/",
+    path: `${ODOO_API}/facility/{facilityId}/cash-session/`,
     method: HttpMethod.GET,
     TResponse: Type<SessionListResponse>(),
   },
   listCounters: {
-    path: "/api/care_odoo/facility/{facilityId}/cash-session/counters/",
+    path: `${ODOO_API}/facility/{facilityId}/cash-session/counters/`,
     method: HttpMethod.GET,
     TResponse: Type<CounterListResponse>(),
   },

@@ -8,7 +8,6 @@
     "build:watch": "nodemon",
     "build": "vite build",
     "preview": "vite preview",
-    "prepare": "husky",
     "lint": "eslint ./src",
     "unimported": "unimported",
     "lint-fix": "eslint ./src --fix",
@@ -39,6 +38,7 @@
     "@types/node": "^22.14.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "decimal.js": "^10.6.0",
     "jotai": "^2.12.3",
     "lucide-react": "^0.487.0",
     "raviger": "^5.0.0-2",
@@ -47,8 +47,7 @@
     "sonner": "^2.0.7",
     "tailwind-merge": "^3.2.0",
     "use-keyboard-shortcut": "^1.1.6",
-    "zod": "^3.23.8",
-    "decimal.js": "^10.6.0"
+    "zod": "^3.23.8"
   },
   "peerDependencies": {
     "react": "^19.1.0",
@@ -71,8 +70,6 @@
     "eslint-plugin-react": "^7.37.5",
     "eslint-plugin-react-hooks": "^5.2.0",
     "globals": "^16.1.0",
-    "husky": "^9.1.7",
-    "lint-staged": "^16.0.0",
     "nodemon": "^3.1.9",
     "prettier-plugin-tailwindcss": "^0.6.11",
     "react": "^19.1.0",
@@ -81,16 +78,6 @@
     "tsx": "^4.19.4",
     "typescript": "^5.8.3",
     "vite": "^6.3.4"
-  },
-  "lint-staged": {
-    "*.{ts,tsx,js,jsx}": [
-      "prettier --write --ignore-unknown --plugin prettier-plugin-tailwindcss --plugin @trivago/prettier-plugin-sort-imports",
-      "eslint --fix",
-      "git update-index --again"
-    ],
-    "public/locale/*.json": [
-      "npm run sort-locales"
-    ]
   },
   "engines": {
     "node": ">=22.9.0"

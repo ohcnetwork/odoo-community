@@ -1,5 +1,6 @@
 .git
 docs
 care_plugin
+cash_screens
 **/__pycache__
 **/tests

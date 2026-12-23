@@ -33,6 +33,8 @@ CARE_ODOO_USERNAME=care-integration
 CARE_ODOO_PASSWORD=...
 ```
 
+Cashiers need the [cash screens](../cash_screens) as well, to open a session before they take cash.
+
 Send what Care already has:
 
 ```bash

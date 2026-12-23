@@ -1,3 +1,4 @@
+import { ODOO_API } from "@/lib/odooApi";
 import { HttpMethod, Type } from "@/lib/request";
 
 import {
@@ -11,36 +12,36 @@ import {
 
 export default {
   createTransfer: {
-    path: "/api/care_odoo/facility/{facilityId}/cash-transfer/",
+    path: `${ODOO_API}/facility/{facilityId}/cash-transfer/`,
     method: HttpMethod.POST,
     TResponse: Type<TransferResponse>(),
     TRequest: Type<CreateTransferRequest>(),
   },
   acceptTransfer: {
-    path: "/api/care_odoo/facility/{facilityId}/cash-transfer/{transferId}/accept/",
+    path: `${ODOO_API}/facility/{facilityId}/cash-transfer/{transferId}/accept/`,
     method: HttpMethod.PUT,
     TResponse: Type<TransferResponse>(),
     TRequest: Type<AcceptTransferRequest>(),
   },
   rejectTransfer: {
-    path: "/api/care_odoo/facility/{facilityId}/cash-transfer/{transferId}/reject/",
+    path: `${ODOO_API}/facility/{facilityId}/cash-transfer/{transferId}/reject/`,
     method: HttpMethod.PUT,
     TResponse: Type<TransferResponse>(),
     TRequest: Type<RejectTransferRequest>(),
   },
   cancelTransfer: {
-    path: "/api/care_odoo/facility/{facilityId}/cash-transfer/{transferId}/cancel/",
+    path: `${ODOO_API}/facility/{facilityId}/cash-transfer/{transferId}/cancel/`,
     method: HttpMethod.PUT,
     TResponse: Type<TransferResponse>(),
     TRequest: Type<CancelTransferRequest>(),
   },
   getPendingTransfers: {
-    path: "/api/care_odoo/facility/{facilityId}/cash-transfer/pending/",
+    path: `${ODOO_API}/facility/{facilityId}/cash-transfer/pending/`,
     method: HttpMethod.GET,
     TResponse: Type<TransferListResponse>(),
   },
   getSentTransfers: {
-    path: "/api/care_odoo/facility/{facilityId}/cash-transfer/",
+    path: `${ODOO_API}/facility/{facilityId}/cash-transfer/`,
     method: HttpMethod.GET,
     TResponse: Type<TransferListResponse>(),
   },

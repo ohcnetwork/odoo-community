@@ -1,48 +1,32 @@
-# care_cash_management_fe
+# Cash screens
 
-`care_cash_management_fe` is a microfrontend plugin used in OHC Care to support cash management workflows.
+Adds a **Cash Management** page to the billing menu of [Care](https://github.com/ohcnetwork/care_fe): cashiers open and
+close their cash session, count the notes, and hand cash over to each other. The sessions are kept in Odoo. It covers
+the cash part of NABH OE FPM.3.e.
 
-## Getting Started
+It is a copy of [care_cash_management_fe](https://github.com/ohcnetwork/care_cash_management_fe), changed to use
+[care_plugin](../care_plugin) instead of the Enterprise plugin. Use one or the other.
 
-### Prerequisites
+## Run it
 
-- Node.js and npm
-- Odoo Instance: Configured and running with Accounts → Cash Management module available
-
-## Setup Instructions
-
-1. First, set up both Care backend and frontend before starting the `care_analytics_fe` development server.
-2. Clone the CARE Analytics FE repository:
+Needs Node.js 22.9 or later, and Care with `care_plugin` installed.
 
 ```bash
-git clone git@github.com:ohcnetwork/care_analytics_fe.git
+npm ci
+npm run build
+npm run preview    # serves it on port 3000
 ```
 
-1. Install dependencies for CARE Analytics FE:
+Add it to the plugins of care_fe, where the first part is only a name:
 
 ```bash
-cd care_analytics_fe
-npm install
+REACT_ENABLED_APPS="ohcnetwork/care_cash_management_fe@localhost:3000/assets/remoteEntry.js"
 ```
 
-1. Start the development server:
+For real use, serve the `dist` folder as static files and put its address there.
 
-```bash
-npm run start
-```
+## Counters
 
-## Registering the Plugin in CARE
-
-After running the plugin locally (or deploying it), register it in your CARE
-instance
-
-## Create and Connect a Bill Counter (Care + Odoo)
-
-1. In `care_fe`, create a counter in the required location.
-2. Open the Odoo server.
-3. Go to **Accounts** -> **Cash Management** (top menu) -> **Bill Counter**.
-4. Create a new bill counter.
-5. Keep cashier field blank.
-6. In the Care ID field, add the Care ID of the counter created in `care_fe`.
-
-The counter is now linked. Open a session for the corresponding location and start cashier operations.
+Each billing counter in Odoo belongs to a location in Care. Care's payments create the counter when they first use a
+location. To add one before that, go to Cash Management > Bill Counter in Odoo's Accounting app, leave the cashier empty
+and enter the ID of the location in Care.

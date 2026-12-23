@@ -15,7 +15,7 @@ Ceilings and rates are company settings. Check them against the current rules be
     "category": "Human Resources/Payroll",
     "author": "Open Healthcare Network",
     "license": "LGPL-3",
-    # payroll and payroll_account come from https://github.com/OCA/payroll
+    # payroll and payroll_account are in this repository, ported from https://github.com/OCA/payroll
     "depends": ["care_hr", "payroll", "payroll_account", "hr_attendance", "hr_holidays"],
     "data": [
         "data/salary_rules.xml",

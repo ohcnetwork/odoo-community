@@ -114,7 +114,7 @@ class UserUtility:
         partner_vals = {
             "x_care_id": partner_data.x_care_id,
             "name": partner_data.name,
-            "company_type": partner_data.partner_type.value,
+            "is_company": partner_data.partner_type.value == "company",
             "email": partner_data.email,
             "phone": partner_data.phone,
             "country_id": country.id if country else False,

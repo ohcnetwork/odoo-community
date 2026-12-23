@@ -52,7 +52,7 @@ class PartnerUtility:
                     "name": partner_data.name,
                     "x_care_id": partner_data.x_care_id,
                     "x_care_id_type": care_id_type,
-                    "company_type": partner_data.partner_type.value,
+                    "is_company": partner_data.partner_type.value == "company",
                     "country_id": country.id if country else False,
                     "state_id": state.id if state else False,
                 }
@@ -84,7 +84,7 @@ class PartnerUtility:
                 # Update existing partner
                 update_vals = {
                     "name": partner_data.name,
-                    "company_type": partner_data.partner_type.value,
+                    "is_company": partner_data.partner_type.value == "company",
                 }
                 if partner_data.email:
                     update_vals["email"] = partner_data.email

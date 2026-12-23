@@ -3,6 +3,8 @@
     "summary": "Integration with Care software to manage invoices and payments",
     "version": "20.0.1.0.0",
     "category": "Healthcare",
+    "author": "Open Healthcare Network",
+    "license": "LGPL-3",
     "installable": True,
     "depends": ["base", "stock", "contacts", "account"],
     "external_dependencies": {

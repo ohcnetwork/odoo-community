@@ -13,6 +13,8 @@
         - Integration with Care system
     """,
     'category': 'Accounting',
+    'author': 'Open Healthcare Network',
+    'license': 'LGPL-3',
     'version': '20.0.1.0.0',
     'depends': ['base', 'account', 'care_connector'],
     'data': [

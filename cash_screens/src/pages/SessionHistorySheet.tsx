@@ -1,0 +1,152 @@
+import { useQuery } from "@tanstack/react-query";
+import { History } from "lucide-react";
+import { useState } from "react";
+
+import { isPositive, isZero } from "@/lib/decimal";
+import { query } from "@/lib/request";
+import { formatDateTime } from "@/lib/utils";
+
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { MonetaryDisplay } from "@/components/ui/monetary-display";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
+
+import { useTranslation } from "@/hooks/useTranslation";
+
+import { SessionData } from "@/types/cashSession";
+import cashSessionApi from "@/types/cashSessionApi";
+
+interface SessionHistorySheetProps {
+  facilityId: string;
+  userId: string;
+}
+
+export default function SessionHistorySheet({
+  facilityId,
+  userId,
+}: SessionHistorySheetProps) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+
+  const { data: sessionsResponse, isLoading } = useQuery({
+    queryKey: ["cash-sessions", facilityId, userId],
+    queryFn: query(cashSessionApi.listSessions, {
+      pathParams: { facilityId: facilityId },
+      queryParams: {
+        status: "closed",
+      },
+    }),
+    enabled: open,
+  });
+
+  const sessions = sessionsResponse?.sessions ?? [];
+
+  const getDifferenceColor = (difference: string | null) => {
+    if (difference == null || isZero(difference)) return "text-gray-900";
+    return isPositive(difference) ? "text-green-600" : "text-red-600";
+  };
+
+  return (
+    <Sheet open={open} onOpenChange={setOpen}>
+      <SheetTrigger asChild>
+        <Button variant="outline">
+          <History className="mr-2 size-4" />
+          {t("session_history")}
+        </Button>
+      </SheetTrigger>
+      <SheetContent className="sm:max-w-lg overflow-y-auto">
+        <SheetHeader>
+          <SheetTitle>{t("session_history")}</SheetTitle>
+          <SheetDescription>
+            {t("session_history_description")}
+          </SheetDescription>
+        </SheetHeader>
+
+        <div className="space-y-4 py-6">
+          {isLoading ? (
+            <div className="flex items-center justify-center py-12">
+              <div className="h-6 w-6 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+            </div>
+          ) : sessions.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-12 text-center">
+              <History className="size-12 text-gray-300 mb-4" />
+              <p className="text-gray-500">{t("no_past_sessions")}</p>
+            </div>
+          ) : (
+            sessions.map((session: SessionData) => (
+              <div
+                key={session.id}
+                className="rounded-lg border p-4 space-y-3 gap-3"
+              >
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h4 className="font-medium">{session.counter_name}</h4>
+                    <p className="text-sm text-gray-500">
+                      {formatDateTime(session.opened_at)}
+                    </p>
+                  </div>
+                  <Badge
+                    variant={
+                      session.status === "open" ? "primary" : "secondary"
+                    }
+                  >
+                    {t(`session_${session.status}`)}
+                  </Badge>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 text-sm">
+                  <div className="rounded bg-gray-50 p-2">
+                    <p className="text-gray-500">{t("opening_balance")}</p>
+                    <p className="font-medium">
+                      <MonetaryDisplay amount={session.opening_balance} />
+                    </p>
+                  </div>
+                  <div className="rounded bg-gray-50 p-2">
+                    <p className="text-gray-500">{t("expected_amount")}</p>
+                    <p className="font-medium">
+                      <MonetaryDisplay amount={session.expected_amount} />
+                    </p>
+                  </div>
+                  {session.status === "closed" && (
+                    <>
+                      <div className="rounded bg-gray-50 p-2">
+                        <p className="text-gray-500">{t("declared_amount")}</p>
+                        <p className="font-medium">
+                          <MonetaryDisplay amount={session.closing_declared} />
+                        </p>
+                      </div>
+                      <div className="rounded bg-gray-50 p-2">
+                        <p className="text-gray-500">{t("difference")}</p>
+                        <p
+                          className={`font-medium ${getDifferenceColor(session.closing_difference)}`}
+                        >
+                          {isPositive(session.closing_difference) ? "+" : ""}
+                          <MonetaryDisplay
+                            amount={session.closing_difference}
+                          />
+                        </p>
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                {session.closed_at && (
+                  <p className="text-xs text-gray-400">
+                    {t("closed_at")}: {formatDateTime(session.closed_at)}
+                  </p>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
+}

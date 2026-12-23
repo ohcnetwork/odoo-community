@@ -27,6 +27,7 @@ services:
       CARE_ODOO_USERNAME: ${CARE_ODOO_USERNAME:-care-integration}
       CARE_ODOO_PASSWORD: ${CARE_ODOO_PASSWORD:?Set the password Care signs in to Odoo with}
       ODOO_URL: ${ODOO_URL:-}
+      ODOO_COMPANY: ${ODOO_COMPANY:-}
       ODOO_ADMIN_PASSWORD: ${ODOO_ADMIN_PASSWORD:?Set the password of the Odoo admin}
     volumes:
       - odoo-data:/var/lib/odoo

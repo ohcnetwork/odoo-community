@@ -1,7 +1,8 @@
 # Running Care on Odoo 20 Community
 
 These add-ons run on Odoo 20 Community, without an Enterprise subscription. What came from Enterprise is replaced by
-the add-ons below and by [OCA payroll](https://github.com/OCA/payroll) (LGPL-3).
+the add-ons below. `payroll` and `payroll_account` are the [OCA payroll](https://github.com/OCA/payroll) add-ons
+(LGPL-3), ported here because OCA has no Odoo 20 version yet.
 
 ## Start an instance
 
@@ -17,6 +18,7 @@ starts on port 8069. The same command updates an existing instance. Data is kept
 `odoo-data`; `docker compose down -v` deletes them.
 
 Optional: `ODOO_URL` (the address staff open, such as `https://odoo.example.org`; links in emails use it),
+`ODOO_COMPANY` (the hospital's name, shown on screens and printed bills),
 `ODOO_PORT`, `ODOO_DB` (default `odoo`), `CARE_ODOO_USERNAME` (default `care-integration`), `ODOO_DB_PASSWORD`, and
 `ODOO_MODULES`, a comma-separated list that replaces the full one. Put HTTPS in front of it before real use.
 
@@ -74,7 +76,7 @@ Don't install these next to the Enterprise add-ons they replace: Payroll, Planni
    you are ready.
 2. **Payroll**: Settings > Payroll holds the PF, ESI, professional tax and TDS settings. The defaults follow the rules
    known in December 2026, such as the PF wage ceiling of ₹25,000. **Have your accountant confirm every rate before the
-   first payroll.**
+   first payroll.** Extra hours are paid once the attendance is approved.
 3. **Supplier payments**: Settings > Invoicing > Supplier Payments chooses how suppliers are paid. Paying by hand, or with a
    file for the bank, needs no account. RazorpayX needs its keys, the account number and a webhook to
    `https://<odoo>/api/care/payout/razorpayx/<company id>`. The `test` gateway pays nobody and is meant for trials.

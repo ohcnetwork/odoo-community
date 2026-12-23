@@ -4,6 +4,7 @@ import os
 # Community leaves out some accounting menus unless this group is given
 ACCOUNTANT = ["account.group_account_user", "account.group_account_manager"]
 HR = ["hr.group_hr_manager", "payroll.group_payroll_manager", "hr_attendance.group_hr_attendance_manager", "hr_holidays.group_hr_holidays_manager"]
+CLAIMS = ["care_insurance.group_insurance_manager"]
 
 
 def groups(names):
@@ -13,12 +14,17 @@ def groups(names):
 
 env = env(context={**env.context, "no_reset_password": True})  # noqa: F821
 admin = env.ref("base.user_admin")
-admin.write({"password": os.environ["ODOO_ADMIN_PASSWORD"], "group_ids": groups([*ACCOUNTANT, *HR])})
+admin.write({"password": os.environ["ODOO_ADMIN_PASSWORD"], "group_ids": groups([*ACCOUNTANT, *HR, *CLAIMS])})
+
+if "tour_enabled" in admin._fields:
+    admin.tour_enabled = False  # Odoo's pointer for beginners covers the first button of each screen
+if os.environ.get("ODOO_COMPANY"):
+    env.company.name = os.environ["ODOO_COMPANY"]
 
 login = os.environ["CARE_ODOO_USERNAME"]
 care = env["res.users"].search([("login", "=", login)]) or env["res.users"].create({"name": "Care", "login": login})
 # Care creates users and partners, posts invoices and keeps staff records
-care.write({"password": os.environ["CARE_ODOO_PASSWORD"], "group_ids": groups(["base.group_system", *ACCOUNTANT, *HR])})
+care.write({"password": os.environ["CARE_ODOO_PASSWORD"], "group_ids": groups(["base.group_system", *ACCOUNTANT, *HR, *CLAIMS])})
 
 
 def journal(code, name, journal_type):

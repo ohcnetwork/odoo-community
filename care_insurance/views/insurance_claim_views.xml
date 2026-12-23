@@ -228,6 +228,7 @@
 
     <!-- Root Menu -->
     <menuitem id="menu_insurance_root"
+              web_icon="care_insurance,static/description/icon.png"
               name="Insurance"
               action="insurance_claim_action"
               sequence="45"/>

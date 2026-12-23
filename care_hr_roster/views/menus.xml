@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
-    <menuitem id="menu_root" name="Duty Roster" sequence="46"/>
+    <menuitem id="menu_root" name="Duty Roster" web_icon="care_hr_roster,static/description/icon.png" sequence="46"/>
     <menuitem id="menu_mine" name="My Duty" parent="menu_root" sequence="10"/>
     <menuitem id="menu_my_shifts" parent="menu_mine" action="care_my_shift_action" sequence="10"/>
     <menuitem id="menu_swaps" parent="menu_mine" action="care_shift_swap_action" sequence="20"/>

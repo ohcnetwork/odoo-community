@@ -288,7 +288,12 @@ class CashSessionViewSet(EMRBaseViewSet):
         try:
             response = OdooConnector.call_api("api/care/cash/counters", {}, "GET")
 
-            counters = response.get("counters", [])
+            # Odoo returns the counters of every facility
+            locations = {
+                str(pk)
+                for pk in FacilityLocation.objects.filter(facility=facility).values_list("external_id", flat=True)
+            }
+            counters = [counter for counter in response.get("counters", []) if counter.get("x_care_id") in locations]
             serialized_counters = [self._serialize_counter(counter) for counter in counters]
 
             return Response(

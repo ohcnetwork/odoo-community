@@ -40,17 +40,13 @@ class InsuranceCompany(models.Model):
 
     @api.depends()
     def _compute_claim_count(self):
-        claim_data = self.env["insurance.claim"].read_group(
-            domain=[("insurance_company_id", "in", self.ids)],
-            fields=["insurance_company_id"],
-            groupby=["insurance_company_id"],
+        counts = dict(
+            self.env["insurance.claim"]._read_group(
+                [("insurance_company_id", "in", self.ids)], ["insurance_company_id"], ["__count"]
+            )
         )
-        mapped_data = {
-            data["insurance_company_id"][0]: data["insurance_company_id_count"]
-            for data in claim_data
-        }
         for company in self:
-            company.claim_count = mapped_data.get(company.id, 0)
+            company.claim_count = counts.get(company, 0)
 
     def action_view_claims(self):
         self.ensure_one()

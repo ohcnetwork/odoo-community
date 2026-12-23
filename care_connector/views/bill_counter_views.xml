@@ -7,7 +7,7 @@
             <field name="arch" type="xml">
                 <list string="Bill Counter">
                     <field name="bill_counter"/>
-                    <field name="name"/>
+                    <field name="name" widget="many2many_tags"/>
                     <field name="x_care_id"/>
                     <field name="is_main_cash" widget="boolean_toggle"/>
                 </list>

@@ -7,9 +7,8 @@ from care.emr.resources.payment_reconciliation.spec import (
     PaymentReconciliationPaymentMethodOptions,
 )
 from care.emr.resources.tag.config_spec import TagConfigReadSpec
-from rest_framework.exceptions import ValidationError
 
-from care_odoo_community.connector.connector import OdooConnector
+from care_odoo_community.connector.connector import OdooConnector, OdooError
 from care_odoo_community.resources.account_move_payment.spec import (
     AccountMovePaymentApiRequest,
     AccountPaymentCancelApiRequest,
@@ -62,7 +61,7 @@ def counter_for(payment: PaymentReconciliation) -> BillCounterData:
         return BillCounterData(
             x_care_id=f"online-{payment.facility.external_id}", cashier_id=NO_CASHIER, counter_name="Online payments"
         )
-    raise ValidationError("Choose the billing counter (location) this payment was made at")
+    raise OdooError("Choose the billing counter (location) this payment was made at")
 
 
 class CreditPaymentData:
@@ -168,7 +167,7 @@ class OdooPaymentResource:
             insurance_tag_id = plugin_settings.CARE_INSURANCE_TAG_ID
 
             if not insurance_tag_id:
-                raise ValidationError("CARE_INSURANCE_TAG_ID must be configured when issuer is set on payment")
+                raise OdooError("Insurer payments are not set up: Care needs the insurance tag (CARE_INSURANCE_TAG_ID)")
 
             # Check if account has the insurance tag
             # Note: insurance_tag_id is an external_id (UUID), account_tags contains database IDs
@@ -176,7 +175,7 @@ class OdooPaymentResource:
             has_insurance_tag_flag = self.has_insurance_tag(account_tags, insurance_tag_id)
 
             if not has_insurance_tag_flag:
-                raise ValidationError("Account must have insurance tag for insurance payments")
+                raise OdooError("Add the insurance tag to the patient's account before recording an insurer payment")
 
             # Skip without creating payment in Odoo
             return None

@@ -43,6 +43,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
+from care_odoo_community.connector.connector import OdooError
 from care_odoo_community.settings import plugin_settings
 
 logger = logging.getLogger(__name__)
@@ -50,6 +51,8 @@ logger = logging.getLogger(__name__)
 
 def extract_error_message(exception):
     """Extract a clean error message from various exception types."""
+    if isinstance(exception, OdooError):
+        return str(exception)
     if isinstance(exception, ValidationError):
         # Handle DRF ValidationError which stores errors as ErrorDetail objects
         detail = exception.detail

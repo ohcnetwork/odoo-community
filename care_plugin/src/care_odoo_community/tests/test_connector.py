@@ -1,10 +1,11 @@
+import pickle
 from unittest import mock
 
 import requests
 from django.test import SimpleTestCase
 from rest_framework.exceptions import ValidationError
 
-from care_odoo_community.connector.connector import OdooConnectionError, OdooConnector
+from care_odoo_community.connector.connector import OdooConnectionError, OdooConnector, OdooError
 
 
 def odoo_answer(status=200, body=None):
@@ -59,6 +60,12 @@ class CallApiTests(SimpleTestCase):
         ):
             OdooConnector.call_api("api/endpoint", {}, "GET")
         self.assertNotIsInstance(raised.exception, OdooConnectionError)
+
+    def test_the_reason_reaches_the_screen(self):
+        # Care's screens skip a bare list, which is what a plain text turns into
+        error = OdooError("No open cash session")
+        self.assertEqual((error.detail, str(error)), ({"detail": "No open cash session"}, "No open cash session"))
+        self.assertEqual(str(pickle.loads(pickle.dumps(OdooConnectionError("down")))), "down")
 
     def test_the_password_is_never_logged(self):
         with (

@@ -65,7 +65,7 @@ Each one is read from `configs`, then from the environment.
 | `CARE_ODOO_HR_SYNC` | Staff and patient counts. On by default. Set to `false` when Odoo is used for finance only |
 | `CARE_ODOO_GRN_SEQUENCE_MAP` | Which goods receipt sequence a store uses: `<location id>=grn.number.sequence,...`, or a dict in `configs`. Child locations need their own entry. Other stores get their number when the bill is posted |
 | `CARE_ODOO_INTERNAL_SUPPLIER_ID` | Suppliers, by ID, whose deliveries are not billed |
-| `CARE_INSURANCE_TAG_ID` | The account tag that marks an insured patient's invoices |
+| `CARE_INSURANCE_TAG_ID` | The ID of the account tag for insured patients. Their invoices can be claimed, and Care only records an insurer's payment on accounts with this tag |
 | `CARE_PATIENT_OFFICIAL_IDENTIFIER` | The patient identifier shown on invoices |
 | `CARE_ODOO_CLEANUP_DELAY_SECONDS` | How long to wait before checking that Care kept what it sent. 30 by default |
 

@@ -17,7 +17,17 @@ CONNECTION_ERRORS = (
 )
 
 
-class OdooConnectionError(ValidationError):
+class OdooError(ValidationError):
+    """Why Odoo can't take this. Care's screens show the reason of a named error, but not of a bare text."""
+
+    def __init__(self, message: str):
+        super().__init__({"detail": message})
+
+    def __str__(self):
+        return str(self.detail["detail"])
+
+
+class OdooConnectionError(OdooError):
     """The connection to Odoo failed rather than the request. Asking again may work."""
 
 
@@ -84,11 +94,11 @@ class OdooConnector:
             if not response.ok:
                 error_msg = cls._json(response, log_response).get("message", str(response.reason))
                 logger.error("Odoo API Response Error: %s", error_msg)
-                raise ValidationError(str(error_msg))
+                raise OdooError(str(error_msg))
             return read(response, log_response)
         except CONNECTION_ERRORS as e:
             logger.exception("Odoo API Connection Error: %s", str(e))
             raise OdooConnectionError(str(e)) from e
         except requests.exceptions.RequestException as e:
             logger.exception("Odoo API Resonse Processing Error: %s", str(e))
-            raise ValidationError(str(e)) from e
+            raise OdooError(str(e)) from e

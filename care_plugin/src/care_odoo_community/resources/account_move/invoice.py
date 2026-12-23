@@ -6,9 +6,8 @@ from care.emr.resources.base import model_from_cache
 from care.emr.resources.tag.config_spec import TagConfigReadSpec
 from django.contrib.auth import get_user_model
 from django.utils.dateparse import parse_datetime
-from rest_framework.exceptions import ValidationError
 
-from care_odoo_community.connector.connector import OdooConnector
+from care_odoo_community.connector.connector import OdooConnector, OdooError
 from care_odoo_community.resources.account_move.spec import (
     AccountMoveApiRequest,
     AccountMoveReturnApiRequest,
@@ -193,7 +192,7 @@ class OdooInvoiceResource:
             logger.info("Account Tags: %s", account_tags)
 
             if not encounter:
-                raise ValidationError("No encounter found for charge items with this account")
+                raise OdooError("No encounter found for charge items with this account")
 
             # Get doctor name from encounter's care team (first member)
             care_team = encounter.care_team or []

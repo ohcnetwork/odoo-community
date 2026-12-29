@@ -32,6 +32,7 @@ branch names a newer one.
 | --- | --- |
 | `odoo-server update` | Backs up, then installs the newest version of `main` |
 | `odoo-server domain odoo.example.org` | Moves Odoo to your own address. Point its DNS record at the server first |
+| `odoo-server user <username>` | Adds an administrator, or gives somebody a new password. Asks for the password |
 | `odoo-server backup` | Makes a backup now |
 | `odoo-server restore <file>` | Replaces everything in Odoo with a backup. The data from before is kept until the next restore |
 | `odoo-server compose logs --tail 100 odoo` | Shows Odoo's log |

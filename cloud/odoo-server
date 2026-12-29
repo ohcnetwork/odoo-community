@@ -1,5 +1,5 @@
 #!/bin/bash
-# Usage: odoo-server update [branch] | backup | restore FILE | domain NAME | start | compose ...
+# Usage: odoo-server update [branch] | backup | restore FILE | domain NAME | user LOGIN | start | compose ...
 set -euo pipefail
 
 DIR=${ODOO_DIR:-/opt/odoo-community}
@@ -85,18 +85,60 @@ start() {
     compose up -d --remove-orphans
 }
 
-domain() {
+douser() {
+    # A person with the same rights as the admin, or a new password for somebody who is already there
+    export NEW_LOGIN=${1:?Give the username} NEW_PASSWORD
+    read -rsp "Password for $NEW_LOGIN: " NEW_PASSWORD
+    echo
+    [ ${#NEW_PASSWORD} -ge 8 ] || { echo "Use at least 8 characters" >&2; exit 1; }
+    compose exec -T -e NEW_LOGIN -e NEW_PASSWORD odoo /entrypoint.sh odoo shell -d "$DB" --no-http --log-level=error <<'EOF'
+import os
+login, password = os.environ["NEW_LOGIN"], os.environ["NEW_PASSWORD"]
+Users = env["res.users"].with_context(no_reset_password=True)
+person = Users.with_context(active_test=False).search([("login", "=", login)])
+if person:
+    person.password = password
+else:
+    groups = env.ref("base.user_admin").group_ids
+    person = Users.create({"name": login.capitalize(), "login": login, "password": password, "tz": "Asia/Kolkata", "group_ids": [(6, 0, groups.ids)]})
+env.cr.commit()
+print("Ready:", person.login, "is an administrator" if person.has_group("base.group_system") else "is not an administrator")
+EOF
+}
+
+main() {
     local name=${1:?Give the address, such as odoo.example.org}
     [[ $name =~ ^[A-Za-z0-9.-]+$ ]] || { echo "Give only the name, without https://" >&2; exit 1; }
     sed -i "s|^ODOO_DOMAIN=.*|ODOO_DOMAIN=$name|; s|^ODOO_URL=.*|ODOO_URL=https://$name|" "$ENV_FILE"
     start
 }
 
+user() {
+    # A person with the same rights as the admin, or a new password for somebody who is already there
+    export NEW_LOGIN=${1:?Give the username} NEW_PASSWORD
+    read -rsp "Password for $NEW_LOGIN: " NEW_PASSWORD
+    echo
+    [ ${#NEW_PASSWORD} -ge 8 ] || { echo "Use at least 8 characters" >&2; exit 1; }
+    compose exec -T -e NEW_LOGIN -e NEW_PASSWORD odoo /entrypoint.sh odoo shell -d "$DB" --no-http --log-level=error <<'EOF'
+import os
+login, password = os.environ["NEW_LOGIN"], os.environ["NEW_PASSWORD"]
+Users = env["res.users"].with_context(no_reset_password=True)
+person = Users.with_context(active_test=False).search([("login", "=", login)])
+if person:
+    person.password = password
+else:
+    groups = env.ref("base.user_admin").group_ids
+    person = Users.create({"name": login.capitalize(), "login": login, "password": password, "tz": "Asia/Kolkata", "group_ids": [(6, 0, groups.ids)]})
+env.cr.commit()
+print("Ready:", person.login, "is an administrator" if person.has_group("base.group_system") else "is not an administrator")
+EOF
+}
+
 main() {
     local command=${1:-}
     shift || true
     case $command in
-        backup | restore | update | domain | start | base_image | compose) "$command" "$@" ;;
+        backup | restore | update | domain | user | start | base_image | compose) "$command" "$@" ;;
         *) sed -n '2s/^# //p' "$0"; exit 1 ;;
     esac
 }

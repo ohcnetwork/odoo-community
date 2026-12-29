@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-inherit="web.NavBar.AppsMenu" t-inherit-mode="extension">
+        <xpath expr="//div[hasclass('o_navbar_apps_menu')]/Dropdown" position="replace">
+            <button class="dropdown-toggle o-no-caret" data-hotkey="h" title="Home" aria-label="Home" t-on-click="() => this.openHome()">
+                <i class="oi" data-icon="apps"/>
+            </button>
+        </xpath>
+    </t>
+</templates>

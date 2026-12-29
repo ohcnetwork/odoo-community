@@ -4,7 +4,7 @@ set -euo pipefail
 
 FINANCE=l10n_in,care_connector,account_discounts,cash_denomination,grn_number_in_vendor_bill,care_insurance,care_vendor_payments
 HR=care_hr,care_payroll,care_hr_roster,care_hr_lifecycle,care_hr_development
-MODULES=${ODOO_MODULES:-$FINANCE,$HR}
+MODULES=${ODOO_MODULES:-$FINANCE,$HR,care_theme}
 
 run() { /entrypoint.sh odoo "$@"; }
 

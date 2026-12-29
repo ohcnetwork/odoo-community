@@ -1,0 +1,169 @@
+.o_care_home {
+    height: 100%;
+    overflow: auto;
+    padding: 2.75rem 1.25rem 2rem;
+    background: $o-gray-100 radial-gradient(closest-side, rgba(#a7f3d0, .75), rgba(#a7f3d0, 0)) right -80px top -220px / 1000px 520px no-repeat;
+
+    .o_care_home_inner {
+        max-width: 1040px;
+        margin: 0 auto;
+    }
+
+    h1 {
+        margin: 0;
+        font-size: 2.25rem;
+        font-weight: 650;
+        letter-spacing: -.03em;
+    }
+
+    h2 {
+        margin: 1.5rem 0 .75rem;
+        color: $o-gray-700;
+        font-size: .875rem;
+        font-weight: 600;
+    }
+
+    .o_care_home_company {
+        margin: .25rem 0 1.25rem;
+        color: $o-gray-600;
+        font-size: 1rem;
+    }
+
+    .o_care_home_search {
+        display: flex;
+        align-items: center;
+        gap: .75rem;
+        width: 100%;
+        height: 50px;
+        border: 1px solid $o-gray-400;
+        border-radius: 12px;
+        padding: 0 1rem;
+        background: #ffffff;
+        box-shadow: 0 4px 18px rgba(#065f46, .07);
+        color: $o-gray-600;
+        font-size: 1rem;
+
+        &:hover, &:focus-visible {
+            border-color: $o-component-active-border;
+        }
+
+        kbd {
+            margin-left: auto;
+            font-family: inherit;
+            font-weight: 500;
+        }
+    }
+
+    .o_care_home_apps {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+        gap: .875rem;
+
+        @include media-breakpoint-up(lg) {
+            grid-template-columns: repeat(5, 1fr);
+        }
+    }
+
+    .o_app {
+        display: flex;
+        flex-direction: column;
+        gap: .7rem;
+        border: 1px solid $o-gray-300;
+        border-radius: 12px;
+        padding: 1rem;
+        background: #ffffff;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, .04);
+        color: $o-gray-900;
+        transition: border-color .15s, box-shadow .15s;
+
+        &:hover, &:focus-visible {
+            border-color: $o-component-active-border;
+            box-shadow: 0 6px 18px rgba(#065f46, .1);
+        }
+
+        strong, small {
+            display: block;
+        }
+
+        strong {
+            font-size: .95rem;
+            font-weight: 600;
+        }
+
+        small {
+            color: $o-gray-600;
+        }
+    }
+
+    .o_care_home_more .o_app {
+        flex-direction: row;
+        align-items: center;
+        padding: .6rem .75rem;
+
+        .o_care_tile_icon {
+            width: 34px;
+            height: 34px;
+        }
+
+        .o_care_icon {
+            width: 18px;
+            height: 18px;
+        }
+    }
+}
+
+.o_care_icon {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    background: currentColor;
+    -webkit-mask: var(--care-icon) center / contain no-repeat;
+    mask: var(--care-icon) center / contain no-repeat;
+}
+
+.o_care_tile_icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 10px;
+
+    img {
+        width: 60%;
+    }
+
+    @each $name, $colours in (
+        "green": (#d1fae5, #065f46),
+        "blue": (#dbeafe, #1e40af),
+        "amber": (#fef3c7, #92400e),
+        "violet": (#ede9fe, #5b21b6),
+        "sky": (#e0f2fe, #075985),
+        "rose": (#ffe4e6, #9f1239),
+        "orange": (#ffedd5, #9a3412),
+        "cyan": (#cffafe, #155e75),
+        "pink": (#fae8ff, #86198f),
+        "grey": ($o-gray-200, $o-gray-700),
+    ) {
+        &.o_care_#{$name} {
+            background: nth($colours, 1);
+            color: nth($colours, 2);
+        }
+    }
+}
+
+.o_care_home_open .o_main_navbar {
+    .o_menu_brand, .o_menu_sections {
+        display: none !important;
+    }
+
+    .o_navbar_apps_menu button {
+        width: 104px;
+        margin-left: .75rem;
+        background: url("/care_theme/static/src/img/care_logo_on_light.svg") left center / contain no-repeat;
+
+        i {
+            display: none;
+        }
+    }
+}

@@ -18,6 +18,10 @@ admin.write({"password": os.environ["ODOO_ADMIN_PASSWORD"], "group_ids": groups(
 
 if "tour_enabled" in admin._fields:
     admin.tour_enabled = False  # Odoo's pointer for beginners covers the first button of each screen
+# Only people Care or the admin adds get an account. Odoo's default lets anybody create one on the sign-in page
+env["ir.config_parameter"].set_str("auth_signup.invitation_scope", "b2b")
+if env.company.email_secondary_color in (False, "#875A7B", "#714B67"):
+    env.company.email_secondary_color = "#065f46"  # Buttons in emails and on the portal: Care's green, not Odoo's purple
 if os.environ.get("ODOO_COMPANY"):
     env.company.name = os.environ["ODOO_COMPANY"]
 

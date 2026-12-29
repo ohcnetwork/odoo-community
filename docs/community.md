@@ -66,6 +66,13 @@ standards, on the Advanced level.
 | Appraisal and training | `care_hr_development` | Appraisal ratings, training calendar, attendance and feedback | HRM.1.h, HRM.3.b, HRM.3.c |
 | Payroll | `care_payroll` | Indian payroll and payslips, on OCA `payroll` and `payroll_account` | HRM.1.i |
 | Hiring to exit | `care_hr_lifecycle` | Requisitions, recruitment, induction and exit checklists | HRM.2.a, HRM.2.b, HRM.3.a |
+| Look | `care_theme` | Care's colours and font, a home screen with app icons, and Care's sign-in page | |
+
+`care_theme` only changes the look, so it can be uninstalled at any time. It hides the passkey button on the sign-in page.
+The home screen's groups and icons are in `care_theme/static/src/home/apps.js`; an app that is not listed there appears
+under More.
+
+Setup turns off Odoo's "Don't have an account?" sign-up, because Care or the admin adds every user.
 
 Don't install these next to the Enterprise add-ons they replace: Payroll, Planning and Appraisals.
 

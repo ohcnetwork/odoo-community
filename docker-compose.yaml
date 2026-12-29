@@ -15,7 +15,10 @@ services:
 
   # Creates the database and installs the add-ons, or updates them, then stops
   odoo-setup:
-    build: .
+    build: &build
+      context: .
+      args:
+        ODOO_IMAGE: ${ODOO_IMAGE:-odoo:20}
     depends_on:
       odoo-db:
         condition: service_healthy
@@ -34,7 +37,7 @@ services:
     command: ["bash", "/mnt/care-addons/docker/setup.sh"]
 
   odoo:
-    build: .
+    build: *build
     depends_on:
       odoo-setup:
         condition: service_completed_successfully

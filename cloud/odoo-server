@@ -6,6 +6,7 @@ DIR=${ODOO_DIR:-/opt/odoo-community}
 ENV_FILE=${ODOO_ENV_FILE:-/etc/odoo-community.env}
 BACKUPS=${ODOO_BACKUPS:-/var/backups/odoo}
 KEEP_DAYS=${ODOO_KEEP_DAYS:-14}
+IMAGE_DIR=${ODOO_IMAGE_DIR:-/opt/odoo_build}
 
 compose() {
     docker compose --project-name odoo --project-directory "$DIR" --env-file "$ENV_FILE" \
@@ -63,8 +64,17 @@ update() {
     start
 }
 
+base_image() {
+    # Odoo itself, from the odoo_build repository. Skipped when nothing changed
+    [ -d "$IMAGE_DIR" ] || return 0
+    git -C "$IMAGE_DIR" pull -q --ff-only
+    cp "$IMAGE_DIR/env.example" "$IMAGE_DIR/.env"
+    "$IMAGE_DIR/build.sh"
+}
+
 start() {
     # Build first, so Odoo is only down while the add-ons update
+    base_image
     compose build
     compose stop odoo
     compose up -d --remove-orphans
@@ -81,7 +91,7 @@ main() {
     local command=${1:-}
     shift || true
     case $command in
-        backup | restore | update | domain | start | compose) "$command" "$@" ;;
+        backup | restore | update | domain | start | base_image | compose) "$command" "$@" ;;
         *) sed -n '2s/^# //p' "$0"; exit 1 ;;
     esac
 }

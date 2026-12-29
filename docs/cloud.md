@@ -7,10 +7,10 @@ load tested).
 ## Create the server
 
 1. Create an Ubuntu 24.04 server with your SSH key, and paste [cloud/cloud-init.yaml](../cloud/cloud-init.yaml) as its
-   user data. Put the hospital's name in `ODOO_COMPANY`. To use your own address from the start, also set `ODOO_DOMAIN`
-   on that line, and point the address at the server.
+   user data. Put the hospital's name in `ODOO_COMPANY`. To use your own address, name the server after it,
+   such as `odoo.example.org`, or set `ODOO_DOMAIN` on that line, and point the address at the server. The `sslip.io` address below works as well, before and after.
 2. Let only ports 22, 80 and 443 in with the provider's firewall.
-3. Wait about 10 minutes. Without `ODOO_DOMAIN`, Odoo is at `https://odoo-<IP address with dashes>.sslip.io`.
+3. Wait about 10 minutes. Odoo is at `https://odoo-<IP address with dashes>.sslip.io`.
    `/install-status.txt` there shows the progress for the first 6 hours, and the full log is `/var/log/odoo-install.log`.
 
 Passwords are made on the server and are only in `/etc/odoo-community.env`. Read them with
@@ -18,6 +18,13 @@ Passwords are made on the server and are only in `/etc/odoo-community.env`. Read
 
 Every update sets the `admin` and Care passwords to the ones in that file. To change one, edit the file and run
 `odoo-server start`.
+
+### Where Odoo comes from
+
+`install.sh` builds Odoo from source with [odoo_build](https://github.com/bodhish/odoo_build), cloned to
+`/opt/odoo_build`, and puts the add-ons on top. `ODOO_BUILD_BRANCH` chooses its branch. To use Docker's official image
+instead, set `ODOO_IMAGE=odoo:20` on the line in `cloud-init.yaml`. `odoo-server update` builds Odoo again when that
+branch names a newer one.
 
 ## Look after it
 

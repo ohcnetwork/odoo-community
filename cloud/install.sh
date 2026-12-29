@@ -4,12 +4,17 @@ set -euo pipefail
 
 DIR=/opt/odoo-community
 ENV_FILE=/etc/odoo-community.env
+BUILD_DIR=/opt/odoo_build
 STATUS=/var/lib/odoo-status/install-status.txt
 export HOME=/root DEBIAN_FRONTEND=noninteractive
 
 mkdir -p "$(dirname "$STATUS")"
 status() { echo "$(date -u +%FT%TZ) $*" | tee -a "$STATUS"; }
 trap 'status "FAILED at line $LINENO"' ERR
+
+# Until Caddy takes over port 80, show the progress there
+python3 -m http.server 80 --directory "$(dirname "$STATUS")" > /dev/null 2>&1 &
+progress=$!
 
 status "Installing Docker"
 apt-get -o DPkg::Lock::Timeout=600 update -q
@@ -24,14 +29,21 @@ fi
 
 # No SSH with passwords, only with keys
 echo 'PasswordAuthentication no' > /etc/ssh/sshd_config.d/10-keys-only.conf
-systemctl reload ssh
+systemctl try-reload-or-restart ssh
 
 if [ ! -f "$ENV_FILE" ]; then
     ip=$(curl -fsS http://169.254.169.254/metadata/v1/interfaces/public/0/ipv4/address)
-    domain=${ODOO_DOMAIN:-odoo-${ip//./-}.sslip.io}
+    spare=odoo-${ip//./-}.sslip.io
+    # A server named like an address, such as odoo.example.org, serves that address
+    name=$(curl -fsS http://169.254.169.254/metadata/v1/hostname)
+    [[ $name == *.* ]] || name=$spare
+    domain=${ODOO_DOMAIN:-$name}
+    [ "$domain" != "$spare" ] || spare=
     umask 077
     cat > "$ENV_FILE" <<EOF
 ODOO_DOMAIN=$domain
+ODOO_SPARE_DOMAIN=$spare
+ODOO_IMAGE=${ODOO_IMAGE:-odoo-community:20.0}
 ODOO_URL=https://$domain
 ODOO_COMPANY=${ODOO_COMPANY:-}
 ODOO_ADMIN_PASSWORD=$(openssl rand -hex 12)
@@ -49,8 +61,16 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 0 20 * * * root odoo-server backup 2>&1 | logger -t odoo-backup
 EOF
 
+if grep -q '^ODOO_IMAGE=odoo-community:' "$ENV_FILE" && [ ! -d "$BUILD_DIR" ]; then
+    git clone --depth 1 --branch "${ODOO_BUILD_BRANCH:-btk/project-thread-mshpuj}" https://github.com/bodhish/odoo_build "$BUILD_DIR"
+fi
+
 status "Building Odoo"
+odoo-server base_image
+status "Building the add-ons"
 odoo-server compose build -q
+kill "$progress" 2> /dev/null || true
+wait "$progress" 2> /dev/null || true
 odoo-server compose up -d --no-deps caddy
 status "Installing the add-ons"
 odoo-server compose up -d

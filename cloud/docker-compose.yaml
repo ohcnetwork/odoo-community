@@ -27,6 +27,8 @@ services:
     restart: unless-stopped
     environment:
       ODOO_DOMAIN: ${ODOO_DOMAIN:?Set the address staff open, without https://}
+      # Also answers here, so Odoo can be reached before the DNS record of the address above exists
+      ODOO_SPARE_DOMAIN: ${ODOO_SPARE_DOMAIN:-}
     ports:
       - "80:80"
       - "443:443"

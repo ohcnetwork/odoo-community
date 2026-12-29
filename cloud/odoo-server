@@ -45,13 +45,18 @@ restore() {
     trap "rm -rf '$work'; compose start odoo" EXIT  # Also when it fails: the old data is then still in place
     tar -C "$work" -xf "$file" database.dump files.tar
     compose stop odoo
-    # Load next to the current database, and swap only once that worked
-    compose exec -T odoo-db dropdb -U odoo --if-exists "$DB-restoring"
-    compose exec -T odoo-db createdb -U odoo "$DB-restoring"
-    compose exec -T odoo-db pg_restore -U odoo --no-owner --exit-on-error -d "$DB-restoring" < "$work/database.dump"
-    compose exec -T odoo-db dropdb -U odoo --if-exists --force "$DB"
-    compose exec -T odoo-db psql -qU odoo -d postgres -c "ALTER DATABASE \"$DB-restoring\" RENAME TO \"$DB\""
-    compose run --rm --no-deps -T --entrypoint bash odoo -c "rm -rf /var/lib/odoo/filestore/'$DB' && tar -C /var/lib/odoo -xf -" < "$work/files.tar"
+    # Load next to the current data, and swap only once both the database and the files are complete
+    files() { compose run --rm --no-deps -T -w /var/lib/odoo --entrypoint bash odoo -ec "$1"; }
+    db() { compose exec -T odoo-db "$@"; }
+    files "rm -rf restoring && mkdir restoring && tar -C restoring -xf - && test -d 'restoring/filestore/$DB'" < "$work/files.tar"
+    db dropdb -U odoo --if-exists "$DB-restoring"
+    db createdb -U odoo "$DB-restoring"
+    db pg_restore -U odoo --no-owner --exit-on-error -d "$DB-restoring" < "$work/database.dump"
+    # The data from before stays as $DB-before and filestore-before until the next restore
+    db dropdb -U odoo --if-exists --force "$DB-before"
+    db psql -qU odoo -d postgres -v ON_ERROR_STOP=1 --single-transaction \
+        -c "ALTER DATABASE \"$DB\" RENAME TO \"$DB-before\"" -c "ALTER DATABASE \"$DB-restoring\" RENAME TO \"$DB\""
+    files "rm -rf filestore-before && mv 'filestore/$DB' filestore-before && mv 'restoring/filestore/$DB' 'filestore/$DB' && rm -rf restoring"
     echo "Restored $file"
 }
 

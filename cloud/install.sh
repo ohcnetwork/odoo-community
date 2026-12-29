@@ -32,13 +32,18 @@ echo 'PasswordAuthentication no' > /etc/ssh/sshd_config.d/10-keys-only.conf
 systemctl try-reload-or-restart ssh
 
 if [ ! -f "$ENV_FILE" ]; then
-    ip=$(curl -fsS http://169.254.169.254/metadata/v1/interfaces/public/0/ipv4/address)
-    spare=odoo-${ip//./-}.sslip.io
     # A server named like an address, such as odoo.example.org, serves that address
-    name=$(curl -fsS http://169.254.169.254/metadata/v1/hostname)
-    [[ $name == *.* ]] || name=$spare
-    domain=${ODOO_DOMAIN:-$name}
-    [ "$domain" != "$spare" ] || spare=
+    domain=${ODOO_DOMAIN:-$(curl -fsS -m 5 http://169.254.169.254/metadata/v1/hostname || hostname -f || hostname)}
+    # DigitalOcean gives the public IP address here. With another provider, the server needs a name or ODOO_DOMAIN
+    spare=
+    if ip=$(curl -fsS -m 5 http://169.254.169.254/metadata/v1/interfaces/public/0/ipv4/address); then
+        spare=odoo-${ip//./-}.sslip.io
+    fi
+    if [[ $domain != *.* ]]; then
+        [ -n "$spare" ] || { status "FAILED: set ODOO_DOMAIN"; exit 1; }
+        domain=$spare
+        spare=
+    fi
     umask 077
     cat > "$ENV_FILE" <<EOF
 ODOO_DOMAIN=$domain

@@ -8,7 +8,7 @@ load tested).
 
 1. Create an Ubuntu 24.04 server with your SSH key, and paste [cloud/cloud-init.yaml](../cloud/cloud-init.yaml) as its
    user data. Put the hospital's name in `ODOO_COMPANY`. To use your own address, name the server after it,
-   such as `odoo.example.org`, or set `ODOO_DOMAIN` on that line, and point the address at the server. The `sslip.io` address below works as well, before and after.
+   such as `odoo.example.org`, or set `ODOO_DOMAIN` on that line, and point the address at the server. The `sslip.io` address below works as well, on DigitalOcean only.
 2. Let only ports 22, 80 and 443 in with the provider's firewall.
 3. Wait about 10 minutes. Odoo is at `https://odoo-<IP address with dashes>.sslip.io`.
    `/install-status.txt` there shows the progress for the first 6 hours, and the full log is `/var/log/odoo-install.log`.
@@ -33,7 +33,7 @@ branch names a newer one.
 | `odoo-server update` | Backs up, then installs the newest version of `main` |
 | `odoo-server domain odoo.example.org` | Moves Odoo to your own address. Point its DNS record at the server first |
 | `odoo-server backup` | Makes a backup now |
-| `odoo-server restore <file>` | Replaces everything in Odoo with a backup |
+| `odoo-server restore <file>` | Replaces everything in Odoo with a backup. The data from before is kept until the next restore |
 | `odoo-server compose logs --tail 100 odoo` | Shows Odoo's log |
 
 Backups are made at 1:30 AM India time, include the uploaded files, and are kept for 14 days in `/var/backups/odoo`.

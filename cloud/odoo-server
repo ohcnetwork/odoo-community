@@ -1,0 +1,88 @@
+#!/bin/bash
+# Usage: odoo-server update [branch] | backup | restore FILE | domain NAME | start | compose ...
+set -euo pipefail
+
+DIR=${ODOO_DIR:-/opt/odoo-community}
+ENV_FILE=${ODOO_ENV_FILE:-/etc/odoo-community.env}
+BACKUPS=${ODOO_BACKUPS:-/var/backups/odoo}
+KEEP_DAYS=${ODOO_KEEP_DAYS:-14}
+
+compose() {
+    docker compose --project-name odoo --project-directory "$DIR" --env-file "$ENV_FILE" \
+        -f "$DIR/docker-compose.yaml" -f "$DIR/cloud/docker-compose.yaml" "$@"
+}
+setting() { sed -n "s/^$1=//p" "$ENV_FILE"; }
+DB=$(setting ODOO_DB)
+DB=${DB:-odoo}
+
+backup() {
+    umask 077
+    mkdir -p "$BACKUPS"
+    local name work
+    name=odoo-$(date -u +%Y%m%d-%H%M%S)
+    work=$(mktemp -d "$BACKUPS/.$name.XXXX")
+    # shellcheck disable=SC2064
+    trap "rm -rf '$work'" EXIT
+    # The database first: files added after it are extra, while missing ones would be broken attachments
+    compose exec -T odoo-db pg_dump -U odoo -Fc "$DB" > "$work/database.dump"
+    compose exec -T odoo-db pg_restore --list < "$work/database.dump" > /dev/null
+    compose run --rm --no-deps -T --entrypoint tar odoo -C /var/lib/odoo -cf - --ignore-failed-read "filestore/$DB" > "$work/files.tar"
+    tar -C "$work" -cf "$BACKUPS/$name.tar" database.dump files.tar
+    find "$BACKUPS" -maxdepth 1 -name 'odoo-*.tar' -mtime "+$KEEP_DAYS" -delete
+    echo "$BACKUPS/$name.tar"
+}
+
+restore() {
+    local file=${1:?Give the backup file} work
+    [ -f "$file" ] || { echo "No such file: $file" >&2; exit 1; }
+    if [ "${2:-}" != --yes ]; then
+        read -rp "This replaces everything in Odoo with $file. Type yes to go on: " answer
+        [ "$answer" = yes ] || exit 1
+    fi
+    work=$(mktemp -d)
+    # shellcheck disable=SC2064
+    trap "rm -rf '$work'; compose start odoo" EXIT  # Also when it fails: the old data is then still in place
+    tar -C "$work" -xf "$file" database.dump files.tar
+    compose stop odoo
+    # Load next to the current database, and swap only once that worked
+    compose exec -T odoo-db dropdb -U odoo --if-exists "$DB-restoring"
+    compose exec -T odoo-db createdb -U odoo "$DB-restoring"
+    compose exec -T odoo-db pg_restore -U odoo --no-owner --exit-on-error -d "$DB-restoring" < "$work/database.dump"
+    compose exec -T odoo-db dropdb -U odoo --if-exists --force "$DB"
+    compose exec -T odoo-db psql -qU odoo -d postgres -c "ALTER DATABASE \"$DB-restoring\" RENAME TO \"$DB\""
+    compose run --rm --no-deps -T --entrypoint bash odoo -c "rm -rf /var/lib/odoo/filestore/'$DB' && tar -C /var/lib/odoo -xf -" < "$work/files.tar"
+    echo "Restored $file"
+}
+
+update() {
+    local branch=${1:-main}
+    git -C "$DIR" fetch --depth 1 origin "$branch"
+    git -C "$DIR" cat-file -e FETCH_HEAD:cloud/odoo-server || { echo "$branch has no cloud setup" >&2; exit 1; }
+    backup
+    git -C "$DIR" checkout -q --detach FETCH_HEAD
+    start
+}
+
+start() {
+    # Build first, so Odoo is only down while the add-ons update
+    compose build
+    compose stop odoo
+    compose up -d --remove-orphans
+}
+
+domain() {
+    local name=${1:?Give the address, such as odoo.example.org}
+    [[ $name =~ ^[A-Za-z0-9.-]+$ ]] || { echo "Give only the name, without https://" >&2; exit 1; }
+    sed -i "s|^ODOO_DOMAIN=.*|ODOO_DOMAIN=$name|; s|^ODOO_URL=.*|ODOO_URL=https://$name|" "$ENV_FILE"
+    start
+}
+
+main() {
+    local command=${1:-}
+    shift || true
+    case $command in
+        backup | restore | update | domain | start | compose) "$command" "$@" ;;
+        *) sed -n '2s/^# //p' "$0"; exit 1 ;;
+    esac
+}
+main "$@"; exit

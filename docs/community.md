@@ -20,7 +20,8 @@ starts on port 8069. The same command updates an existing instance. Data is kept
 Optional: `ODOO_URL` (the address staff open, such as `https://odoo.example.org`; links in emails use it),
 `ODOO_COMPANY` (the hospital's name, shown on screens and printed bills),
 `ODOO_PORT`, `ODOO_DB` (default `odoo`), `CARE_ODOO_USERNAME` (default `care-integration`), `ODOO_DB_PASSWORD`, and
-`ODOO_MODULES`, a comma-separated list that replaces the full one. Put HTTPS in front of it before real use.
+`ODOO_MODULES`, a comma-separated list that replaces the full one. For a server on the internet, with HTTPS and backups,
+see [cloud.md](cloud.md).
 
 Then add the [care_odoo_community](../care_plugin) plugin to Care. Its README has the entry for `plug_config.py` and every
 setting. It needs these from here:

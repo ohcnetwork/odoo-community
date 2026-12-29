@@ -1,4 +1,4 @@
-# Odoo Community for local use and demos: see docs/community.md. Not hardened for production.
+# Odoo Community for local use and demos: see docs/community.md. For a server on the internet, see docs/cloud.md
 services:
   odoo-db:
     image: postgres:17

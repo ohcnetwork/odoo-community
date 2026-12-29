@@ -1,0 +1,40 @@
+# Changes to ../docker-compose.yaml for a server on the internet: see docs/cloud.md
+services:
+  odoo:
+    # Only Caddy can reach Odoo
+    ports: !reset []
+    # Sized for 4 GB of memory: two workers serve about 12 people at once
+    command:
+      - odoo
+      - --database=${ODOO_DB:-odoo}
+      - --workers=${ODOO_WORKERS:-2}
+      - --max-cron-threads=1
+      - --gevent-port=8072
+      - --limit-memory-soft=671088640
+      - --limit-memory-hard=2147483648
+      - --limit-time-cpu=300
+      - --limit-time-real=600
+    logging: &logging
+      driver: json-file
+      options: {max-size: 20m, max-file: "5"}
+
+  odoo-db:
+    restart: unless-stopped
+    logging: *logging
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      ODOO_DOMAIN: ${ODOO_DOMAIN:?Set the address staff open, without https://}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./cloud/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - /var/lib/odoo-status:/srv/status:ro
+    logging: *logging
+
+volumes:
+  caddy-data:

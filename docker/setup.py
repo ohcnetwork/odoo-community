@@ -47,6 +47,8 @@ if os.environ.get("ODOO_URL"):
     # The address in emails. Without the freeze, the admin's next sign-in replaces it with the address they used
     env["ir.config_parameter"].set_str("web.base.url", os.environ["ODOO_URL"])
     env["ir.config_parameter"].set_bool("web.base.url.freeze", True)
+    # PDFs load their styles from Odoo itself, so they don't depend on DNS or the proxy
+    env["ir.config_parameter"].set_str("report.url", "http://localhost:8069")
 
 journal("cash", "Cash", "cash")
 journal("credit", "Care of Account", "bank")

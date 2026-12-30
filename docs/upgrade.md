@@ -6,6 +6,15 @@ Keep `care_theme` in the add-ons path. On a copy of an existing database, upgrad
 
 The theme is independent of billing, inventory and staff synchronization. To use Odoo's standard appearance, set `ODOO_THEME=false` and uninstall the theme through Odoo. Changing the flag alone leaves an installed theme in place.
 
+## Upgrade from 0.4.0 to 0.5.0
+
+1. Pause new dispatches. Use the old version to **finish or cancel all in-progress linked transfers** and drain all stock events. An earlier dispatch has no corresponding Odoo reservation. The new version rejects receipt without one. Pause other writes, stop CARE workers and Beat, check both stock ledgers and take coordinated backups.
+2. Upgrade Odoo first. Install **CARE Connector 20.0.2.3.0** and **CARE Pharmacy Inventory 20.0.2.1.0** together. With Odoo stopped, run `odoo -d DATABASE -u care_connector,care_inventory --stop-after-init`. Restart the Odoo server. Allow the CARE service account to use the new POST routes `/api/care/inventory/reserve` and `/api/care/inventory/release` if a proxy restricts routes.
+3. Install the **0.5.0** wheel on every CARE process. Run `python manage.py migrate` and verify `0007_transfer_reservations`. The migration retains completed movement history and adds the reservation state and native Odoo move ID. Keep the existing inventory sync settings. Do not mix versions of the API and workers.
+4. Run `python manage.py sync_odoo_inventory` and `python manage.py check_odoo_sync --json`. Start workers and Beat. Rehearse the [transfer acceptance check](inventory-care.md#acceptance-check), including a cancellation before receipt. Check that disconnecting Odoo prevents a new dispatch. Resume operations when the balances match.
+
+Before rollback, stop writes and reconcile every assigned move and pending release. Restore both databases, the filestore and matching software together. Keep test restores isolated from the production company.
+
 ## Upgrade the standard plugin from 0.3.0 to 0.4.0
 
 This upgrade connects eligible stores and publishes Product Knowledge automatically whenever inventory sync is enabled, including through paired mode. Rehearse on a restored copy. If you are upgrading from 0.2.0, review the earlier billing and catalog steps below as well. For the original hospital deployment, follow the [reference cutover](#cutover-from-the-reference-installation).

@@ -41,7 +41,8 @@ class OdooConnector:
                 f"{url}/{endpoint}",
                 headers=headers,
                 json=None if method == "GET" else data,
-                timeout=(5, 30),
+                # Dispatch waits under the same inventory locks as CARE dispensing.
+                timeout=(3, 10) if endpoint == "api/care/inventory/reserve" else (5, 30),
                 allow_redirects=False,
             )
         except requests.RequestException as exc:

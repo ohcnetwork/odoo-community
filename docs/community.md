@@ -30,7 +30,7 @@ For inventory alone, set `CARE_ODOO_INVENTORY_SYNC=true` and run `python manage.
 1. Create active Product Knowledge with a defined base unit in CARE. Sync creates one lot-tracked stock variant in Odoo for each active definition. Check the **CARE** tab on the stock product.
 2. Check **CARE Pharmacy → Dispensing locations**. Each new eligible CARE store receives a dedicated shelf and receipt operation. Stores with native nonzero balances or open orders are skipped and reconsidered on later runs. Once a facility has a connected store, create new batches for that facility by receiving them in Odoo.
 3. In Odoo Purchase, choose that store's **Deliver To** operation. Record the lot and manufacturer’s expiry, then validate receipt. Alternatively, receive centrally and transfer loose units to the shelf. After the next sync, verify the CARE Product and its available quantity. Assign a CARE billing charge separately if required.
-4. Follow the [inventory acceptance check](inventory-care.md#acceptance-check) before reopening the pharmacy. Use CARE for patient issues and returns. A [CARE internal transfer](inventory-care.md#internal-transfers-in-care) between two linked stores in the same facility holds stock locally at dispatch and generates the Odoo movement on acceptance.
+4. Follow the [inventory acceptance check](inventory-care.md#acceptance-check) before reopening the pharmacy. Use CARE for patient issues and returns. A [CARE internal transfer](inventory-care.md#internal-transfers-in-care) between two linked stores in the same facility reserves the exact lot in Odoo at dispatch and completes the same stock move on acceptance.
 
 ### Use the CARE workspace
 

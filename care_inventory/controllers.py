@@ -51,6 +51,10 @@ class Movement(Snapshot):
         return self
 
 
+class Transfer(Movement):
+    event_id: str = Field(pattern=r"^[a-f0-9-]{36}:transfer$")
+
+
 class CareInventory(http.Controller):
     @http.route(
         "/api/care/inventory/snapshot",
@@ -62,7 +66,36 @@ class CareInventory(http.Controller):
     )
     @care_endpoint(Snapshot)
     def snapshot(self, env, data, **kwargs):
-        return {"items": env["care.stock.batch"]._snapshot()}
+        return {
+            "items": env["care.stock.batch"]._snapshot(),
+            "reservations": env["care.stock.event"]._reservations(),
+        }
+
+    @http.route(
+        "/api/care/inventory/reserve",
+        type="http",
+        auth="public",
+        methods=["POST"],
+        csrf=False,
+        save_session=False,
+    )
+    @care_endpoint(Transfer, group="stock.group_stock_user")
+    def reserve(self, env, data, **kwargs):
+        event = env["care.stock.event"]._reserve(data)
+        return event._reservation_response()
+
+    @http.route(
+        "/api/care/inventory/release",
+        type="http",
+        auth="public",
+        methods=["POST"],
+        csrf=False,
+        save_session=False,
+    )
+    @care_endpoint(Transfer, group="stock.group_stock_user")
+    def release(self, env, data, **kwargs):
+        event = env["care.stock.event"]._release(data)
+        return event._reservation_response()
 
     @http.route(
         "/api/care/inventory/move",

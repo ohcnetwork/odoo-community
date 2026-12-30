@@ -19,12 +19,16 @@ class StockMove(models.Model):
         CANCEL = "cancel"
         RETURN = "return"
         CANCEL_RETURN = "cancel_return"
+        RESERVE = "reserve"
+        RELEASE = "release"
         TRANSFER = "transfer"
         CANCEL_TRANSFER = "cancel_transfer"
 
     stock = models.ForeignKey(OdooStock, on_delete=models.PROTECT)
     destination = models.ForeignKey(OdooStock, null=True, on_delete=models.PROTECT, related_name="incoming_moves")
     order_id = models.UUIDField(null=True)
+    # One native Odoo move for the full lifecycle, including an abandoned dispatch.
+    reserved_move_id = models.PositiveBigIntegerField(null=True, unique=True)
     source_id = models.UUIDField()
     dispense_id = models.UUIDField(null=True)
     action = models.CharField(max_length=16, choices=Action)
@@ -42,10 +46,25 @@ class StockMove(models.Model):
                 condition=models.Q(destination__isnull=False),
                 name="care_odoo_unique_transfer",
             ),
+            models.UniqueConstraint(
+                fields=["source_id"],
+                condition=models.Q(action__in=["reserve", "transfer", "release"]),
+                name="care_odoo_transfer_lifecycle",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    ~models.Q(action__in=["reserve", "release"])
+                    | (
+                        models.Q(reserved_move_id__isnull=False)
+                        & (~models.Q(action="reserve") | models.Q(sent_at__isnull=False))
+                    )
+                ),
+                name="care_odoo_confirmed_reservation",
+            ),
             models.CheckConstraint(
                 condition=(
                     models.Q(
-                        action__in=["transfer", "cancel_transfer"],
+                        action__in=["reserve", "release", "transfer", "cancel_transfer"],
                         destination__isnull=False,
                         order_id__isnull=False,
                         dispense_id__isnull=True,
@@ -71,6 +90,8 @@ class StockMove(models.Model):
         token = self.source_id
         if self.action in (self.Action.RETURN, self.Action.CANCEL_RETURN):
             token = uuid5(self.source_id, str(self.dispense_id))
+        if self.action in (self.Action.RESERVE, self.Action.RELEASE):
+            return f"{token}:transfer"
         return f"{token}:{self.action}"
 
 

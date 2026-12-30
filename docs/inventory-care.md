@@ -56,15 +56,17 @@ Use CARE to rename or retire a definition. Retirement preserves the Odoo variant
 
 ## Internal transfers in CARE
 
-Use two distinct, active, connected stores in the same facility. For movements outside that route, use Odoo. Avoid competing Odoo withdrawals while a CARE delivery is in transit.
+Use two distinct, active, connected stores in the same facility. For movements outside that route, use Odoo. In **CARE Pharmacy → Store transfers**, check the stock status and use **Open in CARE** to find the original order. Manage these moves through CARE.
 
 | Stage | Effect on availability |
 | --- | --- |
 | Request | Request the matching Product Knowledge from the supplying store. A request alone moves no stock |
-| Dispatch | In the source store's **Internal Transfers → To Dispatch**, select the actual batch and a whole-unit quantity. The in-progress delivery reduces the source balance in CARE. This local hold creates no Odoo reservation |
-| Receive | In the destination's **To Receive**, accept usable stock in normal condition. Completion queues one Odoo internal move per delivery line. The destination receives credit only after Odoo confirms the movement and CARE refreshes its snapshot |
-| Cancel before receipt | CARE releases the hold without an Odoo movement. If Odoo reported less than the held quantity, reconcile the shortage and refresh first |
+| Dispatch | In the source store's **Internal Transfers → To Dispatch**, select the actual batch and a whole-unit quantity. CARE waits for Odoo to reserve the exact loose units on that shelf and lot. Dispatch succeeds only when the entire quantity is assigned. Both systems immediately exclude those units from availability |
+| Receive | In the destination's **To Receive**, accept usable stock in normal condition. CARE queues completion of the same reserved Odoo move for each accepted line. The destination receives credit only after Odoo confirms the movement and CARE refreshes its snapshot |
+| Cancel before receipt | CARE queues cancellation of the assigned move. The stock stays at the source and becomes available in CARE after Odoo confirms release and the next refresh runs |
 | Reverse after receipt | Wait for confirmation and a fresh destination snapshot. The full quantity must still be available in the original batch. Reversal debits the receiving store and queues the reverse Odoo move. The original store regains availability on refresh |
+
+If Odoo is unreachable, stock is short, or earlier CARE withdrawals are still pending, keep the goods at the source. Check the delivery status and refresh inventory before trying again. Never issue goods on an unconfirmed dispatch. CARE keeps both store balances locked during the reservation call. The reservation stays assigned through refreshes and does not expire on a timer.
 
 Cancel and recreate a line to change its route, quantity or batch. Resolve damaged goods in Odoo. A delivery that already generated an internal movement must never be entered again as a separate Odoo transfer.
 
@@ -92,14 +94,16 @@ A return in **Dispensing history** also links to its original dispense. Older ev
 Use fictional data, two empty connected stores in one facility and a new definition. Run `sync_odoo_inventory` after each stock change or wait for the scheduled refresh.
 
 1. Receive two strips of ten in Odoo. Verify twenty loose units in the first CARE store. Reserve two in Odoo and verify eighteen. Release the reservation and verify twenty.
-2. Dispatch three in CARE. Check seventeen at the source and zero at the destination. Complete receipt. Confirm one Odoo movement for that line and three at the destination after refresh. Repeat sync and verify both balances stay unchanged.
-3. Reverse the unspent transfer after confirmation. Confirm twenty and zero. Dispense four in CARE. Verify sixteen units and a single Odoo issue.
+2. Dispatch three in CARE. Before running sync, verify the assigned Odoo move, three reserved units, seventeen free at the source and zero at the destination. Verify that an issue of eighteen fails. Refresh and check that seventeen are still free. Complete receipt. Confirm the same Odoo move is done and three are available at the destination after refresh. Repeat sync and verify both balances stay unchanged.
+3. Reverse the unspent transfer after confirmation. Confirm twenty and zero. Dispatch three again and cancel before receipt. Verify the reservation clears and twenty units become available again. Dispense four in CARE. Verify sixteen units and a single Odoo issue.
 4. Return one usable unit and verify seventeen. Reverse the return and cancel the issue. Check that both systems show twenty. Suspend the batch and confirm zero available after refresh.
 5. Check that CARE rejects a supplier receipt at the linked store. Run `python manage.py check_odoo_sync --json` and verify the expected company, empty queues and fresh stock. Compare physical counts by shelf and lot before reopening.
 
 ## Reconciliation and recovery
 
-CARE saves outgoing movements in the same database transaction as the clinical change. Workers send them after commit. The two systems update asynchronously. A failed movement blocks later movements on the affected stock, including both sides of a transfer. An unacknowledged movement prevents a snapshot from overwriting those balances. The inventory API uses store, product and event identifiers without patient identifiers.
+Dispatch is synchronous. Receipt, cancellation, reversal and patient movements use a queue saved with the CARE transaction. Workers send them after commit. A failed movement blocks later movements on the affected stock, including both sides of a transfer. An unacknowledged movement prevents a snapshot from overwriting those balances. The inventory API uses store, product and event identifiers without patient identifiers.
+
+A stock snapshot already excludes assigned units. CARE checks open deliveries against Odoo's reservation IDs, lots, quantities, routes and orders. A missing or inconsistent reservation makes the source batch unavailable in CARE. Check both records and the sync logs before moving the goods. If Odoo reserved stock but the CARE transaction rolled back, reconciliation locks the source row and checks for an existing delivery or movement before queuing release of the orphaned reservation. A later confirmed snapshot restores availability. Keep one CARE database paired to the Odoo company. Never connect a restored test copy to live Odoo, as it could release a reservation whose delivery is absent from the copy.
 
 If a store is skipped, check its native balances and unfinished orders. If a new product is missing, verify the unit system and code in CARE, the product's facility scope, the exact receipt destination, lot and expiry. A retired or draft definition that was never exported creates no Odoo variant. Correct incomplete records and rerun sync. Use the CARE Django shell to identify failed records without logging payloads.
 
@@ -132,7 +136,7 @@ export CARE_ODOO_INVENTORY_SYNC=true CARE_ODOO_BILLING_SYNC=false CARE_ODOO_AUTO
 PYTHONPATH="$ODOO_COMMUNITY/tests:$PYTHONPATH" python manage.py test automatic_supply
 ```
 
-The test publishes a definition and two stores, runs the [Odoo receipt fixture](../tests/receive_packs.py) for two strips of ten, and checks the new lot, expiry and 20 loose units. It exercises dispatch, a refresh during the hold, receipt, repeated delivery of the same event, transfer reversal, dispensing and cancellation through CARE. It leaves the test lot with 20 units in Odoo.
+The test publishes a definition and two stores, runs the [Odoo receipt fixture](../tests/receive_packs.py) for two strips of ten, and checks the new lot, expiry and 20 loose units. It tests immediate reservation, a competing withdrawal, refresh, receipt, replay, reversal, abandonment, recovery after a local rollback, two simultaneous reservation requests, dispensing and cancellation. It leaves the test lot with 20 units in Odoo.
 
 ## Run the optional HTTP integration test
 

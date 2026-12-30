@@ -11,7 +11,7 @@ from odoo.tests import TransactionCase, tagged
 
 from odoo.addons.care_connector.authentication.authenticate_user import CareError
 
-from ..controllers import Movement, Stores
+from ..controllers import Movement, Stores, Transfer
 from ..knowledge import KnowledgeRequest
 
 
@@ -171,8 +171,37 @@ class TestAutomaticReceipts(TransactionCase):
         with self.assertRaises(CareError):
             apply(destination_id=str(uuid4()))
         with self.assertRaises(CareError):
-            apply(quantity="21")
+            self.events._reserve(Transfer.model_validate({**payload, "quantity": "21"}))
+        with self.assertRaises(CareError):
+            apply()
+        request = Transfer.model_validate(payload)
+        held = self.events._reserve(request)
+        self.assertEqual(held, self.events._reserve(request))
+        self.assertEqual(held.move_state, "assigned")
+        self.assertFalse(held.move_id.picked)
+        self.assertFalse(held.move_id.move_line_ids.picked)
+        self.assertEqual(
+            held._reservation_response(),
+            {
+                "event_id": payload["event_id"],
+                "move_id": held.move_id.id,
+                "state": "assigned",
+                "available": "17.000000",
+            },
+        )
+        self.assertEqual(
+            self.events._reservations(), [{**payload, "quantity": "3.000000", "move_id": held.move_id.id}]
+        )
+        self.assertEqual(self.snapshot()[source]["quantity"], "17.000000")
+        self.assertEqual(self.snapshot()[target]["quantity"], "0.000000")
+        with self.assertRaises(CareError):
+            apply(quantity="1")
         event = apply()
+        self.assertEqual(held, event)
+        self.assertEqual(held.move_state, "done")
+        self.assertFalse(self.events._reservations())
+        with self.assertRaises(CareError):
+            self.events._release(request)
         self.assertEqual(event, apply())
         self.assertIn(payload["order_id"], event.care_url)
         self.assertEqual(event.move_id.move_line_ids.lot_id, self.lot)
@@ -197,3 +226,162 @@ class TestAutomaticReceipts(TransactionCase):
         self.assertEqual(reversal.target_location_id, self.store.location_id)
         self.assertEqual(self.snapshot()[source]["quantity"], "20.000000")
         self.assertEqual(self.snapshot()[target]["quantity"], "0.000000")
+
+    def transfer_request(self, quantity):
+        source, target = self.locations
+        return Transfer.model_validate(
+            {
+                "facility_id": self.facility,
+                "location_id": source,
+                "destination_id": target,
+                "product_id": self.snapshot()[source]["product_id"],
+                "event_id": f"{uuid4()}:transfer",
+                "order_id": str(uuid4()),
+                "quantity": str(quantity),
+            }
+        )
+
+    def test_release_replay_and_suspension(self):
+        self.receive(1)
+        request = self.transfer_request(4)
+        reverse = {
+            **request.model_dump(),
+            "event_id": request.event_id.replace(":transfer", ":cancel_transfer"),
+        }
+        with self.assertRaises(RequestError):
+            Transfer.model_validate(reverse)
+        with self.assertRaises(CareError):
+            self.events._release(request)
+        self.destination.suspended = True
+        with self.assertRaises(CareError):
+            self.events._reserve(request)
+        self.destination.suspended = False
+        held = self.events._reserve(request)
+        with self.assertRaises(CareError):
+            self.events._apply(Movement.model_validate(reverse))
+        for operation in (self.events._reserve, self.events._release, self.events._apply):
+            with self.assertRaises(CareError):
+                operation(request.model_copy(update={"order_id": uuid4()}))
+        self.store.suspended = True
+        with self.assertRaises(CareError):
+            self.events._apply(request)
+        released = self.events._release(request)
+        self.assertEqual(held, released)
+        self.assertEqual(self.events._release(request), released)
+        self.assertEqual(
+            released._reservation_response(),
+            {
+                "event_id": request.event_id,
+                "move_id": held.move_id.id,
+                "state": "cancel",
+            },
+        )
+        self.assertFalse(self.events._reservations())
+        self.store.suspended = False
+        self.assertEqual(self.snapshot()[self.locations[0]]["quantity"], "10.000000")
+        for operation in (self.events._reserve, self.events._apply):
+            with self.assertRaises(CareError):
+                operation(request)
+        with self.assertRaises(CareError):
+            self.events._apply(Movement.model_validate(reverse))
+
+    def test_reserve_only_the_exact_loose_batch(self):
+        self.receive(1)
+        request = self.transfer_request(7)
+        source = self.store.location_id
+        quants = self.env["stock.quant"]
+        child = self.env["stock.location"].create({"location_id": source.id, "name": "Child shelf"})
+        package = self.env["stock.package"].create({})
+        other = self.env["stock.lot"].create(
+            {
+                "product_id": self.product.id,
+                "company_id": self.env.company.id,
+                "name": "Other lot",
+                "expiration_date": self.lot.expiration_date,
+            }
+        )
+        quants._update_available_quantity(self.product, source, 9, lot_id=other)
+        quants._update_available_quantity(self.product, child, 9, lot_id=self.lot)
+        quants._update_available_quantity(self.product, source, 9, lot_id=self.lot, owner_id=self.vendor)
+        quants._update_available_quantity(self.product, source, 9, lot_id=self.lot, package_id=package)
+        hold = self.events._reserve(request)
+        self.assertEqual(hold._reservation_response()["available"], "3.000000")
+        line = hold.move_id.move_line_ids
+        self.assertEqual(line.location_id, source)
+        self.assertEqual(line.lot_id, self.lot)
+        self.assertFalse(line.package_id)
+        self.assertFalse(line.owner_id)
+        with self.assertRaises(CareError):
+            self.events._reserve(request.model_copy(update={"event_id": f"{uuid4()}:transfer"}))
+        second = Transfer.model_validate(
+            {**request.model_dump(), "event_id": f"{uuid4()}:transfer", "quantity": "3"}
+        )
+        self.assertEqual(self.events._reserve(second)._reservation_response()["available"], "0.000000")
+        self.events._release(request)
+        self.assertEqual(self.events._reserve(second)._reservation_response()["available"], "7.000000")
+        self.events._apply(second)
+        self.assertFalse(self.events._reservations())
+
+    def test_transfer_is_managed_by_care(self):
+        self.receive(1)
+        request = self.transfer_request(8)
+        event = self.events._reserve(request)
+        move = event.move_id.with_env(self.env)
+        line = move.move_line_ids
+        for operation in (
+            move._do_unreserve,
+            move._action_cancel,
+            move._action_done,
+            line.unlink,
+            line._action_done,
+            lambda: move.write({"picked": True}),
+            lambda: move.with_context(_care_transfer=True, _care_transfer_move_id=move.id).write(
+                {"quantity": 7}
+            ),
+            lambda: line.write({"quantity": 3}),
+            lambda: line.copy({"move_id": move.id}),
+            lambda: self.env["stock.quant"]._update_reserved_quantity(
+                self.product, self.store.location_id, -1, lot_id=self.lot
+            ),
+        ):
+            with self.subTest(operation=operation), self.assertRaises(ValidationError):
+                operation()
+        self.assertEqual(self.events._reserve(request), event)
+        self.assertEqual(event._reservation_response()["available"], "2.000000")
+        self.assertEqual(self.events._apply(request), event)
+        with self.assertRaises(ValidationError):
+            line.write({"quantity": 2})
+
+    def test_forced_native_move_cannot_consume_held_stock(self):
+        self.receive(1)
+        request = self.transfer_request(8)
+        held = self.events._reserve(request)
+
+        def native_move(quantity):
+            values = {
+                "company_id": self.env.company.id,
+                "product_id": self.product.id,
+                "uom_id": self.product.uom_id.id,
+                "location_id": self.store.location_id.id,
+                "location_dest_id": self.env.ref("stock.stock_location_customers").id,
+                "picked": True,
+            }
+            move = self.env["stock.move"].create(
+                {
+                    **values,
+                    "product_uom_qty": quantity,
+                    "move_line_ids": [
+                        Command.create({**values, "quantity": quantity, "lot_id": self.lot.id})
+                    ],
+                }
+            )
+            move._action_done()
+            return move
+
+        with self.assertRaisesRegex(ValidationError, "reserved for a CARE transfer"):
+            native_move(3)
+        self.assertEqual(native_move(2).state, "done")
+        self.assertEqual(held._reservation_response()["available"], "0.000000")
+        self.assertEqual(held.move_state, "assigned")
+        self.events._apply(request)
+        self.assertEqual(self.snapshot()[self.locations[1]]["quantity"], "8.000000")

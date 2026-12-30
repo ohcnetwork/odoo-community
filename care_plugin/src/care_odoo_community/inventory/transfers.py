@@ -10,6 +10,7 @@ from django.db.models import F, Q
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
+from care_odoo_community.inventory.reservations import reserve
 from care_odoo_community.inventory.tasks import send_stock_moves
 from care_odoo_community.models import OdooStock, OdooStore, StockMove
 from care_odoo_community.settings import plugin_settings
@@ -153,38 +154,40 @@ def record_transfer(instance, previous, order, update_fields):
         raise ValidationError("Resolve damaged stock in Odoo before completing a transfer")
     if status == "completed" and condition != "normal":
         raise ValidationError("Confirm usable condition before receiving stock")
-    if previous and previous.status == status:
-        return
     stock, target = _lock_transfer_items(order, instance.supplied_inventory_item)
+    if previous:
+        # Direct transactional saves can race before the inventory locks were acquired.
+        if not type(previous).objects.filter(pk=previous.pk, status=previous.status).exists():
+            raise ValidationError("The transfer changed. Refresh it before continuing")
+        if previous.status == status:
+            return
     if not previous:
         if status != "in_progress" or order.status in CANCELLED | {"completed"}:
             raise ValidationError("Dispatch the transfer before receiving it")
         check_available(stock, quantity, other_item_id=target.pk)
-        _adjust_hold(stock, -quantity)
-        return
-    if previous.status == "in_progress" and status in CANCELLED:
-        # A short Odoo snapshot invalidates the hold. Never restore more than Odoo reported.
-        _adjust_hold(stock, quantity if stock.synced_at else 0)
+        reserve(stock, target, instance)
         return
 
-    if previous.status == "in_progress" and status == "completed":
-        if target.status != "active" or order.status in CANCELLED:
-            raise ValidationError("Cannot receive stock on a cancelled transfer or inactive inventory item")
-        check_available(stock, 0, other_item_id=target.pk)
-        destination, created = OdooStock.objects.get_or_create(item=target)
-        if created and target.net_content:
-            raise ValidationError("Reconcile the destination stock with Odoo before receiving")
-        action = Action.TRANSFER
+    route = {
+        "stock_id": stock.pk,
+        "destination_id": target.pk,
+        "order_id": order.external_id,
+        "source_id": instance.external_id,
+        "quantity": quantity,
+    }
+    if previous.status == "in_progress" and status in CANCELLED | {"completed"}:
+        action = Action.RELEASE
+        if status == "completed":
+            if target.status != "active" or order.status in CANCELLED:
+                raise ValidationError("Cannot receive stock on a cancelled transfer or inactive inventory item")
+            check_available(stock, 0, other_item_id=target.pk)
+            action = Action.TRANSFER
+        # Receipt and release are mutually exclusive terminal decisions for one native move.
+        if not StockMove.objects.filter(**route, action=Action.RESERVE).update(action=action, sent_at=None):
+            raise ValidationError("No matching Odoo reservation. Reconcile this transfer before continuing")
     elif previous.status == "completed" and status in CANCELLED:
         destination = OdooStock.objects.filter(pk=target.pk).first()
-        original = StockMove.objects.filter(
-            stock=stock,
-            destination=destination,
-            order_id=order.external_id,
-            source_id=instance.external_id,
-            action=Action.TRANSFER,
-            quantity=quantity,
-        ).first()
+        original = StockMove.objects.filter(**route, action=Action.TRANSFER).first()
         if (
             not original
             or not original.sent_at
@@ -200,23 +203,10 @@ def record_transfer(instance, previous, order, update_fields):
         InventoryItem.objects.filter(pk=target.pk).update(
             net_content=F("net_content") - quantity, modified_date=timezone.now()
         )
-        action = Action.CANCEL_TRANSFER
+        StockMove.objects.create(**route, action=Action.CANCEL_TRANSFER)
     else:
         raise ValidationError("Cannot reopen a completed or cancelled transfer")
 
-    # The receiving side is credited only by a confirmed Odoo snapshot, in both directions.
-    StockMove.objects.create(
-        stock=stock,
-        destination=destination,
-        source_id=instance.external_id,
-        order_id=order.external_id,
-        action=action,
-        quantity=quantity,
-    )
+    # Credit only after an acknowledged move or release and a fresh snapshot.
     OdooStock.objects.filter(pk__in=[stock.pk, target.pk]).update(revision=F("revision") + 1)
     transaction.on_commit(partial(send_stock_moves.delay, stock.pk), robust=True)
-
-
-def _adjust_hold(stock, delta):
-    InventoryItem.objects.filter(pk=stock.pk).update(net_content=F("net_content") + delta, modified_date=timezone.now())
-    OdooStock.objects.filter(pk=stock.pk).update(revision=F("revision") + 1)

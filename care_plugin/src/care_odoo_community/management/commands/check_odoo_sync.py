@@ -75,6 +75,10 @@ def inspect_sync():
     if features["inventory"]:
         if remote["capabilities"].get("automatic_inventory") is not True:
             issues.append("Upgrade CARE Connector and Pharmacy Inventory for automatic batches and transfers")
+        if remote["capabilities"].get("transfer_reservations") is not True:
+            issues.append("Upgrade CARE Connector and Pharmacy Inventory for immediate transfer reservations")
+        if StockMove.objects.filter(action=StockMove.Action.RESERVE, stock__synced_at=None).exists():
+            issues.append("Reconcile open CARE transfers with missing or inconsistent Odoo reservations")
         cutoff = timezone.now() - timedelta(seconds=plugin_settings.CARE_ODOO_STOCK_MAX_AGE_SECONDS)
         # A null timestamp represents an intentionally retired mapping.
         stale = OdooStock.objects.filter(synced_at__lt=cutoff).count()

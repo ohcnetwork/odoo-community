@@ -10,7 +10,7 @@ Build the wheel from a reviewed checkout, place it in the CARE build context and
 [
   {
     "name": "care_odoo_community",
-    "package_name": "/opt/plugins/care_odoo_community-0.4.0-py3-none-any.whl",
+    "package_name": "/opt/plugins/care_odoo_community-0.5.0-py3-none-any.whl",
     "version": ""
   }
 ]
@@ -42,7 +42,7 @@ Run `python manage.py check_odoo_sync` after initial stock setup. For monitoring
 
 ## Operations
 
-Follow the [dispensing store guide](../docs/inventory-care.md) before enabling stock sync. Review eligible stores across all facilities and run `python manage.py sync_odoo_inventory`. This connects empty dispensing stores and publishes active Product Knowledge with a base unit. Use `python manage.py sync_odoo_knowledge` to retry definitions alone. Configure purchasing packs and receive lots with expiry in Odoo. The next stock cycle creates the CARE Product per batch. In CARE, linked stores support internal transfers within the same facility. A dispatch holds stock locally until the receiving store accepts it. Once Odoo confirms the internal transfer, the next refresh makes those units available.
+Follow the [dispensing store guide](../docs/inventory-care.md) before enabling stock sync. Review eligible stores across all facilities and run `python manage.py sync_odoo_inventory`. This connects empty dispensing stores and publishes active Product Knowledge with a base unit. Use `python manage.py sync_odoo_knowledge` to retry definitions alone. Configure purchasing packs and receive lots with expiry in Odoo. The next stock cycle creates the CARE Product per batch. In CARE, linked stores support internal transfers within the same facility. Dispatch requires an immediate reservation of the exact lot in Odoo. Odoo must be reachable. Receipt completes the reserved move and cancellation releases it. CARE credits stock only on the next confirmed refresh. Finish existing deliveries before the [paired upgrade](../docs/upgrade.md).
 
 The plug blocks user edits to batch identity, expiry and stock balances. It also blocks local purchasing and supplier receipts at connected stores. The protections run in CARE's model and API write paths. Limit direct database writes and ORM bulk operations to trusted maintenance code because they bypass Django signals.
 

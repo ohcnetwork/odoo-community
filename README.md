@@ -13,7 +13,7 @@ Open an Odoo invoice or payment and choose **Open in CARE** to see the original 
 | Product Knowledge | CARE | One lot-tracked stock variant for each active definition, with its facility and dispensing unit |
 | Purchase orders, receipts and supplier returns | Odoo | Batch, expiry and available loose units on each dispensing shelf |
 | Warehouse operations, reservations and counts | Odoo | Available whole units per store and lot, including zero balances |
-| Store-to-store deliveries | CARE | Hold at dispatch, one internal Odoo movement at receipt, destination credit on confirmed sync |
+| Store-to-store deliveries | CARE | Reserve the exact Odoo lot at dispatch, complete the same move on receipt and credit the destination after confirmation |
 | Dispenses and usable patient returns | CARE | One stock movement per issue, return allocation or reversal, keyed by a stable event ID |
 | Service catalog | CARE | Service definitions, prices, categories, retirement and reactivation. Odoo uses service products for billing |
 | Patient billing | CARE | Issued invoices, credit notes, completed patient payments, advances, refunds and cancellations. Odoo retains its own accounting references |

@@ -99,6 +99,8 @@
             <list create="0" edit="0" delete="0">
                 <field name="create_date"/>
                 <field name="movement" widget="badge"/>
+                <field name="move_state" widget="badge" decoration-info="move_state == 'assigned'"
+                       decoration-success="move_state == 'done'" decoration-muted="move_state == 'cancel'"/>
                 <field name="origin_location_id"/>
                 <field name="target_location_id"/>
                 <field name="batch_id"/>
@@ -122,6 +124,7 @@
                             <field name="create_date"/>
                             <field name="company_id" groups="base.group_multi_company"/>
                             <field name="movement" widget="badge"/>
+                            <field name="move_state" widget="badge"/>
                             <field name="origin_location_id"/>
                             <field name="target_location_id"/>
                             <field name="batch_id"/>
@@ -189,7 +192,7 @@
         <field name="domain">[('destination_id', '!=', False)]</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">Transfer a batch between stores in CARE</p>
-            <p>Completed deliveries and reversals appear here once Odoo confirms the stock move.</p>
+            <p>Review reserved stock, completed deliveries, cancellations and reversals here.</p>
         </field>
     </record>
     <menuitem id="care_menu" name="CARE Pharmacy" groups="stock.group_stock_user" web_icon="care_inventory,static/description/icon.png"/>

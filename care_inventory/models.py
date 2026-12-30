@@ -7,6 +7,16 @@ from odoo.exceptions import AccessError, ValidationError
 from odoo.addons.care_connector.authentication.authenticate_user import CareError
 
 
+# Never trust a client-supplied context flag to unlock a CARE transfer.
+_TRANSFER_TOKEN = object()
+
+
+def _authorized_move(env):
+    if env.context.get("_care_transfer") is _TRANSFER_TOKEN:
+        return env.context.get("_care_transfer_move_id")
+    return False
+
+
 def _validate_ids(*values):
     try:
         if all(value and str(UUID(value)) == value for value in values):
@@ -290,6 +300,7 @@ class CareStockEvent(models.Model):
     quantity = fields.Float(required=True, digits="Product Unit")
     move_id = fields.Many2one("stock.move", required=True, check_company=True, ondelete="restrict")
 
+    move_state = fields.Selection(related="move_id.state", string="Stock status")
     origin_location_id = fields.Many2one(related="move_id.location_id", string="From")
     target_location_id = fields.Many2one(related="move_id.location_dest_id", string="To")
     movement = fields.Selection(
@@ -355,7 +366,7 @@ class CareStockEvent(models.Model):
                 event.care_url = event.care_dispense_url
 
     @api.model
-    def _apply(self, data):
+    def _locked_source(self, data):
         if not self.env.user.has_group("stock.group_stock_user"):
             raise AccessError(_("Inventory access required."))
         company = self.env.company
@@ -373,8 +384,14 @@ class CareStockEvent(models.Model):
         # Updating the mapping row makes PostgreSQL reject stale repeatable-read writers.
         if not batch.try_lock_for_update():
             raise CareError("Stock is being updated. Retry the event")
+        return batch, store
+
+    @api.model
+    def _apply(self, data):
         if data.destination_id:
-            return self._transfer(data, batch, store)
+            return self._transfer(data, "move")
+        batch, store = self._locked_source(data)
+        company = self.env.company
         qty = float(data.quantity)
         dispense = str(data.dispense_id)
         return_order = str(data.return_order_id) if data.return_order_id else False
@@ -437,8 +454,54 @@ class CareStockEvent(models.Model):
         )
 
     @api.model
-    def _transfer(self, data, batch, store):
+    def _reservations(self):
+        if not self.env.user.has_group("stock.group_stock_user"):
+            raise AccessError(_("Inventory access required."))
+        events = self.search(
+            [
+                ("company_id", "=", self.env.company.id),
+                ("destination_id", "!=", False),
+                ("move_id.state", "=", "assigned"),
+            ]
+        )
+        return [
+            {
+                "event_id": event.event_id,
+                "order_id": event.transfer_order_uuid,
+                "facility_id": event.batch_id.facility_uuid,
+                "product_id": event.batch_id.product_uuid,
+                "location_id": event.store_id.location_uuid,
+                "destination_id": event.destination_id.location_uuid,
+                "quantity": format(event.quantity, ".6f"),
+                "move_id": event.move_id.id,
+            }
+            for event in events
+        ]
+
+    def _reservation_response(self):
+        self.ensure_one()
+        result = {"event_id": self.event_id, "move_id": self.move_id.id, "state": self.move_id.state}
+        if self.move_id.state == "assigned":
+            quants = self._source_quants(self.batch_id, self.store_id)
+            result["available"] = format(quants._care_available(), ".6f")
+        return result
+
+    @api.model
+    def _reserve(self, data):
+        return self._transfer(data, "reserve")
+
+    @api.model
+    def _release(self, data):
+        return self._transfer(data, "release")
+
+    @api.model
+    def _transfer(self, data, operation):
         source, action = data.event_id.split(":")
+        if not self.env.user.has_group("care_connector.group_care_integration"):
+            raise AccessError(_("CARE integration access required."))
+        if action != "transfer" and not (operation == "move" and action == "cancel_transfer"):
+            raise CareError("Expected a CARE transfer")
+        batch, store = self._locked_source(data)
         destination = self.env["care.stock.location"].search(
             [
                 ("company_id", "=", self.env.company.id),
@@ -456,35 +519,131 @@ class CareStockEvent(models.Model):
             "transfer_order_uuid": str(data.order_id),
             "quantity": float(data.quantity),
         }
-        previous = self.search([("event_id", "in", [source + ":transfer", source + ":cancel_transfer"])])
+        previous = self.search(
+            [
+                ("company_id", "=", self.env.company.id),
+                ("event_id", "in", [source + ":transfer", source + ":cancel_transfer"]),
+            ]
+        )
         for event in previous:
             if any(
                 (event[key].id if key.endswith("_id") else event[key]) != value
                 for key, value in values.items()
             ):
                 raise CareError("Transfer details do not match the original delivery")
-        replay = previous.filtered(lambda event: event.event_id == data.event_id)
-        if replay:
-            return replay
+        original = previous.filtered(lambda event: event.event_id == source + ":transfer")
+        reversal = previous - original
         if action == "cancel_transfer":
-            if not previous or previous.event_id != source + ":transfer":
-                raise CareError("The original transfer was not found")
-            origin, target = destination, store
-        else:
-            if previous:
-                raise CareError("Transfer has already been reversed")
-            origin, target = store, destination
-        if not batch._available_for_issue(origin) or not batch._available_for_issue(target):
-            raise CareError("Transfer source, destination or batch is unavailable")
+            if reversal:
+                return reversal
+            if original.move_id.state != "done":
+                raise CareError("Only a completed transfer can be reversed")
+        elif operation == "move" and original.move_id.state == "done":
+            return original
+        elif operation == "release" and original.move_id.state == "cancel":
+            return original
+        elif original and original.move_id.state != "assigned":
+            raise CareError("This transfer was already released or completed")
+        elif not original and operation != "reserve":
+            raise CareError("Reserve this transfer before dispatch or release")
+
+        # Keep expiry, facility and destination checks stable until commit. Release
+        # remains possible even if stock has since expired or a store was suspended.
+        if operation != "release":
+            stores = store | destination
+            for records in (
+                stores,
+                stores.location_id,
+                batch.product_id,
+                batch.product_id.product_tmpl_id,
+                batch.lot_id,
+            ):
+                records.lock_for_update(allow_referencing=True)
+            if not all(batch._available_for_issue(place) for place in stores):
+                raise CareError("Transfer source, destination or batch is unavailable")
+
+        if original and action == "transfer":
+            source_quants = original._check_reservation()
+            if operation == "reserve":
+                return original
+            reserved_before = sum(source_quants.mapped("reserved_quantity"))
+
         batch.sudo().write({"last_event": data.event_id})
         batch.flush_recordset()
-        if destination not in batch.store_ids:
-            batch.sudo().write({"store_ids": [Command.link(destination.id)]})
-        move = self._move(batch, origin, data, True, previous.move_id, target.location_id)
-        return self.sudo().create({**values, "event_id": data.event_id, "move_id": move.id})
+        if action == "cancel_transfer":
+            move = self._move(batch, destination, data, True, original.move_id, store.location_id)
+        elif operation == "reserve":
+            if destination not in batch.store_ids:
+                batch.sudo().write({"store_ids": [Command.link(destination.id)]})
+            move = self._move(
+                batch, store, data, True, original.move_id, destination.location_id, reserve=True
+            )
+        else:
+            move = original.move_id.with_context(
+                _care_transfer=_TRANSFER_TOKEN, _care_transfer_move_id=original.move_id.id
+            )
+            if operation == "release":
+                move._action_cancel()
+                if move.state != "cancel" or move.move_line_ids:
+                    raise CareError("Odoo did not release the reservation")
+            else:
+                move.picked = True
+                move._action_done()
+                if move.state != "done" or move.quantity != original.quantity:
+                    raise CareError("Odoo did not complete the reserved transfer")
+            reserved_after = sum(source_quants.mapped("reserved_quantity"))
+            if round(reserved_before - reserved_after, 6) != original.quantity:
+                raise CareError("Odoo did not clear the exact reserved quantity")
+            return original
+        event = (
+            self.sudo().create({**values, "event_id": data.event_id, "move_id": move.id}).with_env(self.env)
+        )
+        if operation == "reserve":
+            event._check_reservation()
+        return event
+
+    def _check_reservation(self):
+        self.ensure_one()
+        move = self.move_id
+        move.lock_for_update(allow_referencing=True)
+        line = move.move_line_ids
+        line.lock_for_update(allow_referencing=True)
+        batch, store = self.batch_id, self.store_id
+        quants = self._source_quants(batch, store)
+        if (
+            move.state != "assigned"
+            or move.picked
+            or move.product_uom_qty != self.quantity
+            or move.quantity != self.quantity
+            or len(line) != 1
+            or line.picked
+            or line.quantity_product_uom != self.quantity
+            or line.lot_id != batch.lot_id
+            or line.owner_id
+            or line.package_id
+            or line.result_package_id
+            or any(
+                record.company_id != self.company_id
+                or record.product_id != batch.product_id
+                or record.uom_id != batch.product_id.uom_id
+                or record.location_id != store.location_id
+                or record.location_dest_id != self.destination_id.location_id
+                for record in (move, line)
+            )
+            or sum(quants.mapped("reserved_quantity")) < self.quantity
+            or sum(quants.mapped("quantity")) < self.quantity
+        ):
+            raise CareError("The exact CARE transfer is not fully reserved in Odoo")
+        return quants
 
     @api.model
-    def _move(self, batch, store, data, outgoing, original, destination=None):
+    def _source_quants(self, batch, store):
+        quants = self.env["stock.quant"]._care_loose_stock(batch.product_id, store.location_id, batch.lot_id)
+        quants.lock_for_update(allow_referencing=True)
+        return quants
+
+    @api.model
+    def _move(self, batch, store, data, outgoing, original, destination=None, reserve=False):
         product, lot, location = batch.product_id, batch.lot_id, store.location_id
         if (
             location.usage != "internal"
@@ -498,19 +657,10 @@ class CareStockEvent(models.Model):
         if outgoing:
             if not original and not batch._available_for_issue(store):
                 raise CareError("Inactive or expired stock cannot be dispensed")
-            quants = self.env["stock.quant"].search(
-                [
-                    ("product_id", "=", product.id),
-                    ("location_id", "=", location.id),
-                    ("lot_id", "=", lot.id),
-                    ("owner_id", "=", False),
-                    ("package_id", "=", False),
-                ]
-            )
-            if len(quants.try_lock_for_update(allow_referencing=True)) != len(quants):
-                raise CareError("Stock is being updated. Retry the event")
-            available = sum(q.quantity - q.reserved_quantity for q in quants)
-            if Decimal(str(round(available, 6))) < data.quantity:
+            quants = self._source_quants(batch, store)
+            if reserve:
+                reserved_before = sum(quants.mapped("reserved_quantity"))
+            if Decimal(str(quants._care_available())) < data.quantity:
                 raise CareError("Insufficient unreserved stock in the mapped location and lot")
         customer = self.env.ref("stock.stock_location_customers")
         src, dst = (location, destination or customer) if outgoing else (customer, location)
@@ -520,7 +670,7 @@ class CareStockEvent(models.Model):
             "uom_id": product.uom_id.id,
             "location_id": src.id,
             "location_dest_id": dst.id,
-            "picked": True,
+            "picked": not reserve,
         }
         move = self.env["stock.move"].create(
             {
@@ -531,6 +681,12 @@ class CareStockEvent(models.Model):
                 "move_line_ids": [Command.create({**values, "lot_id": lot.id, "quantity": qty})],
             }
         )
+        if reserve:
+            # An explicit line reserves its exact quant and Odoo computes the
+            # assigned state. Do not auto-assign from child shelves or other lots.
+            if round(sum(quants.mapped("reserved_quantity")) - reserved_before, 6) != qty:
+                raise CareError("Odoo did not reserve the exact quantity")
+            return move
         move._action_done()
         if move.state != "done" or move.quantity != qty:
             raise CareError("Odoo did not complete the exact movement")
@@ -551,9 +707,132 @@ class StockMove(models.Model):
         for move in self:
             move.care_url = move.care_event_ids.care_url
 
+    def _check_care_control(self):
+        # A move is protected by its ledger link, never by user-editable origin text.
+        allowed_id = _authorized_move(self.env)
+        if any(
+            event.destination_id and event.move_id.id != allowed_id for event in self.sudo().care_event_ids
+        ):
+            raise ValidationError(_("Dispatch, release or reverse this store transfer in CARE."))
+
+    def write(self, vals):
+        self._check_care_control()
+        return super().write(vals)
+
+    def _action_done(self, cancel_backorder=False):
+        self._check_care_control()
+        return super()._action_done(cancel_backorder=cancel_backorder)
+
+    def _do_unreserve(self):
+        self._check_care_control()
+        return super()._do_unreserve()
+
+    @api.ondelete(at_uninstall=False)
+    def _unlink_except_care_transfers(self):
+        self._check_care_control()
+
+
+class StockMoveLine(models.Model):
+    _inherit = "stock.move.line"
+
+    @api.constrains("move_id")
+    def _check_care_parent(self):
+        self.move_id._check_care_control()
+
+    def write(self, vals):
+        self.move_id._check_care_control()
+        return super().write(vals)
+
+    def unlink(self):
+        self.move_id._check_care_control()
+        return super().unlink()
+
+    def _action_done(self):
+        self.move_id._check_care_control()
+        return super()._action_done()
+
 
 class StockQuant(models.Model):
     _inherit = "stock.quant"
+
+    @api.model
+    def _care_loose_stock(self, product, location, lot):
+        return self.search(
+            [
+                ("product_id", "=", product.id),
+                ("location_id", "=", location.id),
+                ("lot_id", "=", lot.id),
+                ("owner_id", "=", False),
+                ("package_id", "=", False),
+            ]
+        )
+
+    def _care_available(self):
+        return max(0, round(sum(q.quantity - q.reserved_quantity for q in self), 6))
+
+    @api.model
+    def _check_care_reserved_stock(self, product, location, lot):
+        # Odoo allows forced quantities and can split a busy quant. Check the
+        # entire exact source, including concurrent duplicate quants, and never
+        # consume or unreserve stock still held for another CARE transfer.
+        store = self.env["care.stock.location"].sudo().search([("location_id", "=", location.id)])
+        if not store:
+            return
+        quants = self.sudo()._care_loose_stock(product, location, lot)
+        quants.lock_for_update(allow_referencing=True)
+        events = (
+            self.env["care.stock.event"]
+            .sudo()
+            .search(
+                [
+                    ("store_id", "=", store.id),
+                    ("batch_id.product_id", "=", product.id),
+                    ("batch_id.lot_id", "=", lot.id),
+                    ("destination_id", "!=", False),
+                    ("move_id.state", "=", "assigned"),
+                    ("move_id", "!=", _authorized_move(self.env)),
+                ]
+            )
+        )
+        held = sum(events.mapped("quantity"))
+        if held and (sum(quants.mapped("quantity")) < held or sum(quants.mapped("reserved_quantity")) < held):
+            raise ValidationError(
+                _("This quantity is reserved for a CARE transfer. Release it in CARE first.")
+            )
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        quants = super().create(vals_list)
+        for quant in quants:
+            if (
+                (quant.quantity < 0 or quant.reserved_quantity)
+                and not quant.owner_id
+                and not quant.package_id
+                and quant.location_id.usage == "internal"
+            ):
+                quant._check_care_reserved_stock(quant.product_id, quant.location_id, quant.lot_id)
+        return quants
+
+    def write(self, vals):
+        changed = {"product_id", "location_id", "lot_id", "owner_id", "package_id"}.intersection(vals)
+        sources = set()
+        if changed or "quantity" in vals or "reserved_quantity" in vals:
+            for quant in self:
+                if quant.owner_id or quant.package_id or quant.location_id.usage != "internal":
+                    continue
+                if (
+                    changed
+                    or ("quantity" in vals and float(vals["quantity"] or 0) < quant.quantity)
+                    or (
+                        "reserved_quantity" in vals
+                        and float(vals["reserved_quantity"] or 0) < quant.reserved_quantity
+                    )
+                ):
+                    sources.add((quant.product_id, quant.location_id, quant.lot_id))
+        result = super().write(vals)
+        for source in sources:
+            self._check_care_reserved_stock(*source)
+        return result
 
     care_knowledge_uuid = fields.Char(related="product_id.care_knowledge_uuid")
 

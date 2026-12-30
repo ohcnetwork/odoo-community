@@ -9,13 +9,19 @@ from care.emr.models.location import FacilityLocation
 from care.emr.models.product import Product
 from care.emr.models.supply_delivery import SupplyDelivery
 from django.db import transaction
-from django.db.models import Case, F, OuterRef, Q, Subquery, Sum, When
+from django.db.models import Case, Exists, F, OuterRef, Q, Subquery, When
 from django.utils import timezone
 from pydantic import AwareDatetime, BaseModel, Field, ValidationError
 
 from care_odoo_community.connector.connector import OdooConnectionError, OdooConnector, OdooError
 from care_odoo_community.inventory.knowledge import sync_knowledge
 from care_odoo_community.inventory.provisioning import receive_products, sync_stores
+from care_odoo_community.inventory.reservations import (
+    Reservation,
+    check_reservations,
+    movement_payload,
+    recover_orphans,
+)
 from care_odoo_community.models import OdooStock, StockMove
 
 logger = logging.getLogger(__name__)
@@ -37,6 +43,7 @@ class StockLine(BaseModel):
 
 class Snapshot(BaseModel):
     items: list[StockLine]
+    reservations: list[Reservation] = Field(default_factory=list)
 
 
 def flush_moves(stock_id=None):
@@ -45,8 +52,7 @@ def flush_moves(stock_id=None):
     if stock_id is not None:
         # A transfer touches two balances. Preserve event ordering on both even when a
         # post-commit task wakes up for just one side.
-        if not moves.filter(destination__isnull=False).exists():
-            moves = moves.filter(stock_id=stock_id)
+        moves = moves.filter(Q(stock_id=stock_id) | Exists(moves.filter(destination__isnull=False)))
     # A return can span multiple dispenses. Resolve its order once per allocation in the
     # existing outbox query. Never send patient identifiers or guess a URL from a line ID.
     order = SupplyDelivery.objects.filter(
@@ -73,24 +79,19 @@ def flush_moves(stock_id=None):
         if affected & blocked:
             blocked.update(affected)
             continue
-        item = move.stock.item
-        payload = {
-            "event_id": move.event_id,
-            "facility_id": str(item.location.facility.external_id),
-            "location_id": str(item.location.external_id),
-            "product_id": str(item.product.external_id),
-            "quantity": format(move.quantity, "f"),
-        }
-        if move.destination_id:
-            payload["destination_id"] = str(move.destination.item.location.external_id)
-            payload["order_id"] = str(move.order_id)
-        else:
-            payload["dispense_id"] = str(move.dispense_id)
-            if move.return_order_id:
-                payload["return_order_id"] = str(move.return_order_id)
+        release = move.action == StockMove.Action.RELEASE
+        endpoint = "api/care/inventory/release" if release else "api/care/inventory/move"
         try:
-            response = OdooConnector.call_api("api/care/inventory/move", payload)
-            if not isinstance(response, dict) or response.get("event_id") != move.event_id:
+            response = OdooConnector.call_api(endpoint, movement_payload(move))
+            if (
+                not isinstance(response, dict)
+                or response.get("event_id") != move.event_id
+                or (
+                    move.reserved_move_id
+                    and (type(response.get("move_id")) is not int or response["move_id"] != move.reserved_move_id)
+                )
+                or (release and response.get("state") != "cancel")
+            ):
                 raise OdooError("Invalid stock movement acknowledgement")
         except OdooError as exc:
             StockMove.objects.filter(pk=move.pk, sent_at=None).update(failed_at=timezone.now())
@@ -150,8 +151,8 @@ def _resolve_stock(lines):
 
 
 @transaction.atomic
-def _apply_snapshot(lines, revisions, requested_at):
-    quantities, expiry_updates = _resolve_stock(lines)
+def _apply_snapshot(snapshot, revisions, requested_at):
+    quantities, expiry_updates = _resolve_stock(snapshot.items)
     locations = {location_id for location_id, product_id in quantities}
     items = InventoryItem.objects.filter(Q(location_id__in=locations) | Q(odoostock__isnull=False))
     existing = set(items.values_list("location_id", "product_id"))
@@ -166,19 +167,8 @@ def _apply_snapshot(lines, revisions, requested_at):
     # Lock in the same order as CARE's lock_inventory_items. No network I/O under these locks.
     locked = list(items.select_for_update(of=("self",)).order_by("pk"))
     managed = dict(OdooStock.objects.values_list("pk", "revision"))
-    # CARE deducts an internal delivery at dispatch. Odoo debits the source when
-    # the destination accepts it. Until then a refresh must preserve the local hold.
-    holds = dict(
-        SupplyDelivery.objects.filter(
-            status="in_progress",
-            supplied_inventory_item_id__in=managed,
-            order__origin_id=F("supplied_inventory_item__location_id"),
-            order__origin__odoostore__isnull=False,
-            order__destination__odoostore__isnull=False,
-        )
-        .values_list("supplied_inventory_item_id")
-        .annotate(total=Sum("supplied_item_quantity"))
-    )
+    # Quantities are already net of all reservations, including CARE's own transfers.
+    invalid, unmatched = check_reservations(snapshot.reservations, managed, revisions)
     refresh, new, retired, changed = [], [], [], []
     for item in locked:
         key = (item.location_id, item.product_id)
@@ -186,7 +176,7 @@ def _apply_snapshot(lines, revisions, requested_at):
             if managed[item.pk] != revisions.get(item.pk):
                 expiry_updates.pop(item.product_id, None)
                 continue
-            if key in quantities and quantities[key] >= holds.get(item.pk, 0):
+            if key in quantities and item.pk not in invalid:
                 refresh.append(item.pk)
             else:
                 retired.append(item.pk)
@@ -197,7 +187,7 @@ def _apply_snapshot(lines, revisions, requested_at):
                 continue
             new.append(OdooStock(item=item, synced_at=requested_at))
 
-        quantity = max(0, quantities.get(key, 0) - holds.get(item.pk, 0)) if item.status == "active" else 0
+        quantity = quantities.get(key, 0) if item.status == "active" and item.pk not in invalid else 0
         if item.net_content != quantity:
             item.net_content = quantity
             item.modified_date = timezone.now()
@@ -205,6 +195,7 @@ def _apply_snapshot(lines, revisions, requested_at):
 
     Product.objects.bulk_update(expiry_updates.values(), ["expiration_date", "modified_date"])
     OdooStock.objects.bulk_create(new)
+    recover_orphans(unmatched, managed, revisions)
     OdooStock.objects.filter(pk__in=refresh).update(synced_at=requested_at, revision=F("revision") + 1)
     OdooStock.objects.filter(pk__in=retired).update(synced_at=None, revision=F("revision") + 1)
     InventoryItem.objects.bulk_update(changed, ["net_content", "modified_date"], batch_size=500)
@@ -228,7 +219,7 @@ def reconcile():
         snapshot = Snapshot.model_validate(response)
     except ValidationError as exc:
         raise OdooError("Invalid stock snapshot from Odoo") from exc
-    refreshed = _apply_snapshot(snapshot.items, revisions, requested_at)
+    refreshed = _apply_snapshot(snapshot, revisions, requested_at)
     return {"sent": sent, "refreshed": refreshed, "pending": pending.count()}
 
 

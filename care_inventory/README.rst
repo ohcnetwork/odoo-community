@@ -46,10 +46,11 @@ Receive and dispense
   Odoo movements in Dispensing history. Open in CARE links to the source
   order using the staff member's own CARE permissions.
 * For internal deliveries between linked CARE stores in one facility,
-  dispatch holds the source quantity locally without reserving it in
-  Odoo. Acceptance sends one internal move per line. The receiving store
-  gains stock after confirmation and refresh. Only reverse confirmed
-  transfers when the original quantity is still available.
+  dispatch requires an immediate Odoo reservation for the exact lot and
+  quantity. See the assigned move in Store transfers. Accepting a delivery
+  completes that move. Cancelling before receipt releases it. CARE credits
+  the receiving or sending store after confirmation and refresh. Reverse a
+  completed transfer only when the original quantity is still available.
 
 Once a store connects, use Odoo for supplier receipts and for new batches
 in that facility. Preserve existing explicit mappings and movement history.

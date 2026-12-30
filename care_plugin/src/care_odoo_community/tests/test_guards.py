@@ -20,9 +20,10 @@ from model_bakery import baker
 from rest_framework.exceptions import ValidationError
 from rest_framework.test import APIClient
 
-from care_odoo_community.connector.connector import OdooConnector, OdooError
+from care_odoo_community.connector.connector import OdooConnectionError, OdooConnector, OdooError
 from care_odoo_community.inventory.sync import flush_moves, reconcile
 from care_odoo_community.inventory.tasks import send_stock_moves
+from care_odoo_community.management.commands.check_odoo_sync import inspect_sync
 from care_odoo_community.models import OdooStock, OdooStore, StockMove
 from care_odoo_community.settings import plugin_settings
 
@@ -33,6 +34,8 @@ class GuardTests(TestCase):
             switch = patch.object(plugin_settings, f"CARE_ODOO_{flag}", flag == "INVENTORY_SYNC")
             switch.start()
             self.addCleanup(switch.stop)
+        self.api = self.enterContext(patch.object(OdooConnector, "call_api", side_effect=self.confirm))
+        self.reservations = []
         self.user = baker.make("users.User", is_superuser=True)
         self.facility = baker.make("facility.Facility", created_by=self.user)
         self.origin, self.destination, self.native = baker.make(
@@ -204,6 +207,12 @@ class GuardTests(TestCase):
             list(StockMove.objects.order_by("pk").values_list("action", flat=True)), ["dispense", "return"]
         )
 
+    def confirm(self, endpoint, data):
+        self.assertEqual(endpoint, "api/care/inventory/reserve")
+        move_id = len(self.reservations) + 42
+        self.reservations.append({**data, "move_id": move_id})
+        return {"event_id": data["event_id"], "move_id": move_id, "state": "assigned", "available": "20"}
+
     def dispatch(self, quantity=4, **kwargs):
         order = baker.make(DeliveryOrder, origin=self.origin, destination=self.destination, status="in_progress")
         delivery = SupplyDelivery(
@@ -229,8 +238,23 @@ class GuardTests(TestCase):
         request = baker.make("emr.SupplyRequest", order=order, item=self.knowledge, quantity=4)
         delivery = self.dispatch("4", supply_request=request)
         self.assertEqual(self.balances(), [16, 0])
-        self.assertFalse(StockMove.objects.exists())
-        self.assertEqual(OdooStock.objects.get().revision, 1)
+        hold = StockMove.objects.get()
+        self.assertEqual(hold.action, "reserve")
+        self.assertEqual(hold.reserved_move_id, 42)
+        self.assertIsNotNone(hold.sent_at)
+        self.assertEqual(hold.stock.revision, 1)
+        self.api.assert_called_once_with(
+            "api/care/inventory/reserve",
+            {
+                "event_id": f"{delivery.external_id}:transfer",
+                "order_id": str(delivery.order.external_id),
+                "facility_id": str(self.facility.external_id),
+                "location_id": str(self.origin.external_id),
+                "destination_id": str(self.destination.external_id),
+                "product_id": str(self.product.external_id),
+                "quantity": "4",
+            },
+        )
         with patch.object(send_stock_moves, "delay") as send, self.captureOnCommitCallbacks(execute=True):
             self.receive(delivery)
             self.receive(delivery)
@@ -243,7 +267,10 @@ class GuardTests(TestCase):
         self.assertIsNone(event.dispense_id)
         self.assertEqual(event.destination.item.location, self.destination)
         self.assertEqual(event.stock.revision, 2)
-        self.assertEqual(event.destination.revision, 1)
+        self.assertEqual(event.destination.revision, 2)
+        self.assertEqual(event.action, "transfer")
+        self.assertEqual(event.pk, hold.pk)
+        self.assertEqual(event.reserved_move_id, 42)
         self.assertIsNone(event.destination.synced_at)
         with self.assertRaises(ValidationError):
             cancel_supply_deliveries(delivery.order, "entered_in_error", self.user)
@@ -263,8 +290,26 @@ class GuardTests(TestCase):
             delivery.order, origin=self.native, destination=self.native, patient=baker.make("emr.Patient")
         )
         cancel_supply_deliveries(delivery.order, "abandoned", self.user)
+        self.assertEqual(self.balances(), [16, 0])
+        release = StockMove.objects.get()
+        self.assertEqual(release.action, "release")
+        self.assertIsNone(release.sent_at)
+        self.reservations.clear()
+        self.api.side_effect = [
+            {"event_id": release.event_id, "move_id": 42, "state": "assigned"},
+            {"event_id": release.event_id, "move_id": 99, "state": "cancel"},
+            {"event_id": release.event_id, "move_id": 42, "state": "cancel"},
+            self.snapshot(20, 0),
+        ]
+        for _ in range(2):
+            self.assertEqual(flush_moves(), 0)
+            self.assertEqual(self.balances(), [16, 0])
+        self.assertEqual(flush_moves(self.stock.pk), 1)
+        self.assertEqual(self.api.call_args.args[0], "api/care/inventory/release")
+        self.assertEqual(self.api.call_args.args[1]["event_id"], f"{delivery.external_id}:transfer")
+        self.assertEqual(self.balances(), [16, 0])
+        reconcile()
         self.assertEqual(self.balances(), [20, 0])
-        self.assertFalse(StockMove.objects.exists())
         with self.assertRaises(ValidationError), transaction.atomic():
             SupplyDelivery.objects.filter(pk=delivery.pk).delete()
 
@@ -273,7 +318,7 @@ class GuardTests(TestCase):
         delivery.order.destination = self.native
         delivery.status = "completed"
         delivery.save(update_fields=["modified_date"])
-        self.assertFalse(StockMove.objects.exists())
+        self.assertEqual(StockMove.objects.get().action, "reserve")
         delivery.order.destination = self.native
         delivery.save(update_fields=["status"])
         self.assertEqual(StockMove.objects.get().destination.item.location, self.destination)
@@ -281,6 +326,7 @@ class GuardTests(TestCase):
 
     def snapshot(self, source, destination):
         return {
+            "reservations": list(self.reservations),
             "items": [
                 {
                     "location_id": str(store.external_id),
@@ -291,13 +337,14 @@ class GuardTests(TestCase):
                     "quantity": str(quantity),
                 }
                 for store, quantity in ((self.origin, source), (self.destination, destination))
-            ]
+            ],
         }
 
-    @patch.object(OdooConnector, "call_api")
-    def test_transfer_snapshot_excludes_both_sides_until_acknowledged(self, api):
+    def test_transfer_snapshot_excludes_both_sides_until_acknowledged(self):
         delivery = self.dispatch()
-        api.return_value = self.snapshot(20, 0)
+        api = self.api
+        api.side_effect = None
+        api.return_value = self.snapshot(16, 0)
         reconcile()
         self.assertEqual(self.balances(), [16, 0])
         self.receive(delivery)
@@ -311,8 +358,13 @@ class GuardTests(TestCase):
         self.assertEqual(self.balances(), [16, 0])
         with self.assertRaisesMessage(ValidationError, "failed Odoo"):
             self.dispatch(1)
-        api.side_effect = [{"event_id": payload["event_id"]}]
+        api.side_effect = [
+            {"event_id": payload["event_id"], "move_id": 777},
+            {"event_id": payload["event_id"], "move_id": 42},
+        ]
+        self.assertEqual(flush_moves(), 0)
         self.assertEqual(flush_moves(), 1)
+        self.reservations.clear()
         self.assertEqual(api.call_args.args[1], payload)
         self.assertEqual(self.balances(), [16, 0])
         delivery.status = "entered_in_error"
@@ -328,10 +380,26 @@ class GuardTests(TestCase):
         self.assertEqual(reconcile()["sent"], 1)
         self.assertEqual(self.balances(), [20, 0])
 
-    @patch.object(OdooConnector, "call_api")
-    def test_short_snapshot_cannot_create_stock_on_cancellation(self, api):
+    def test_health_check_detects_older_addon_and_unverified_reservations(self):
+        self.dispatch()
+        self.api.side_effect = None
+        self.api.return_value = {
+            "protocol": 1,
+            "links": True,
+            "mapped_batches": 1,
+            "capabilities": {"inventory": True, "automatic_inventory": True},
+        }
+        self.assertIn("immediate transfer reservations", str(inspect_sync()["issues"]))
+        self.api.return_value["capabilities"]["transfer_reservations"] = True
+        self.assertEqual(inspect_sync()["issues"], [])
+        OdooStock.objects.filter(pk=self.stock.pk).update(synced_at=None)
+        self.assertIn("missing or inconsistent Odoo reservations", str(inspect_sync()["issues"]))
+
+    def test_missing_reservation_blocks_issue_and_cannot_create_stock_on_cancellation(self):
         delivery = self.dispatch()
-        api.return_value = self.snapshot(3, 0)
+        self.reservations.clear()
+        self.api.side_effect = None
+        self.api.return_value = self.snapshot(20, 0)
         reconcile()
         self.assertIsNone(OdooStock.objects.get(pk=self.stock.pk).synced_at)
         with self.assertRaisesMessage(ValidationError, "unfulfilled transfer"):
@@ -364,7 +432,7 @@ class GuardTests(TestCase):
         with self.assertRaisesMessage(ValidationError, "damaged"):
             self.receive(delivery)
         self.assertEqual(self.balances(), [16, 0])
-        self.assertFalse(StockMove.objects.exists())
+        self.assertEqual(StockMove.objects.get().action, "reserve")
 
     def test_rollback_restores_hold_and_discards_transfer(self):
         with patch.object(send_stock_moves, "delay") as send, self.captureOnCommitCallbacks(execute=True):
@@ -374,3 +442,106 @@ class GuardTests(TestCase):
             send.assert_not_called()
         self.assertFalse(StockMove.objects.exists())
         self.assertEqual(self.balances(), [20])
+
+    def test_reservation_must_be_confirmed_before_dispatch(self):
+        def invalid(**changes):
+            return lambda _, data: {
+                "event_id": data["event_id"],
+                "state": "assigned",
+                "move_id": 42,
+                "available": "16",
+                **changes,
+            }
+
+        for response in (
+            OdooConnectionError("offline"),
+            OdooError("short"),
+            invalid(move_id=True),
+            invalid(state="partially_available"),
+            invalid(event_id="wrong"),
+            invalid(available="-1"),
+        ):
+            with self.subTest(response=response):
+                self.api.side_effect = response
+                with self.assertRaises(OdooError), transaction.atomic():
+                    self.dispatch()
+                self.assertFalse(SupplyDelivery.objects.exists())
+                self.assertFalse(StockMove.objects.exists())
+                self.assertEqual(self.balances(), [20])
+        self.api.side_effect = invalid(available="7.5")
+        self.dispatch()
+        self.assertEqual(self.balances(), [7, 0])
+
+    def test_pending_issue_cannot_be_overtaken_by_reservation(self):
+        token = uuid4()
+        StockMove.objects.create(stock=self.stock, action="dispense", source_id=token, dispense_id=token, quantity=1)
+        with self.assertRaisesMessage(ValidationError, "earlier withdrawals"):
+            self.dispatch()
+        self.api.assert_not_called()
+
+    def test_multiple_reservations_and_all_units_held(self):
+        first = self.dispatch(5)
+        self.item.refresh_from_db()
+        self.dispatch(15)
+        self.assertEqual(self.balances(), [0, 0])
+        self.api.side_effect = None
+        self.api.return_value = self.snapshot(0, 0)
+        reconcile()
+        self.assertIsNotNone(OdooStock.objects.get(pk=self.stock.pk).synced_at)
+        self.assertEqual(self.balances(), [0, 0])
+        self.receive(first)
+        self.assertEqual(StockMove.objects.get(source_id=first.external_id).action, "transfer")
+
+    def test_older_snapshot_cannot_overwrite_dispatch(self):
+        def snapshot_during_dispatch(endpoint, data):
+            snapshot = self.snapshot(20, 0)
+            self.api.side_effect = self.confirm
+            self.dispatch()
+            return snapshot
+
+        self.api.side_effect = snapshot_during_dispatch
+        self.assertEqual(reconcile()["refreshed"], 0)
+        self.assertEqual(self.balances(), [16, 0])
+        self.assertEqual(StockMove.objects.get().action, "reserve")
+
+    def test_tampered_reservation_cannot_reenable_stock(self):
+        self.dispatch()
+        original = self.reservations[0]
+        self.api.side_effect = None
+        for changes in ({"move_id": 321}, {"quantity": "3"}, {"order_id": str(uuid4())}):
+            self.reservations = [{**original, **changes}]
+            self.api.return_value = self.snapshot(17, 0)
+            reconcile()
+            self.assertEqual(self.balances(), [0, 0])
+            self.assertEqual(StockMove.objects.get().action, "reserve")
+        self.reservations = [original, original]
+        self.api.return_value = self.snapshot(16, 0)
+        with self.assertRaisesMessage(OdooError, "Duplicate"):
+            reconcile()
+        self.reservations = [original]
+        self.api.return_value = self.snapshot(16, 0)
+        reconcile()
+        self.assertEqual(self.balances(), [16, 0])
+
+    def test_remote_success_with_local_rollback_releases_only_the_orphan(self):
+        with transaction.atomic():
+            rolled_back = self.dispatch()
+            transaction.set_rollback(True)
+        self.assertFalse(SupplyDelivery.objects.exists())
+        self.assertFalse(StockMove.objects.exists())
+        self.api.side_effect = None
+        self.api.return_value = self.snapshot(16, 0)
+        with patch.object(send_stock_moves, "delay") as send, self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(reconcile()["pending"], 1)
+        send.assert_called_once_with(self.stock.pk)
+        release = StockMove.objects.get()
+        self.assertEqual(release.action, "release")
+        self.assertEqual(release.source_id, rolled_back.external_id)
+        self.assertEqual(self.balances(), [16, 0])
+        self.api.side_effect = [OdooError("busy"), self.snapshot(16, 0)]
+        self.assertEqual(reconcile()["pending"], 1)
+        self.assertEqual(StockMove.objects.count(), 1)
+        self.reservations.clear()
+        self.api.side_effect = [{"event_id": release.event_id, "move_id": 42, "state": "cancel"}, self.snapshot(20, 0)]
+        self.assertEqual(reconcile()["pending"], 0)
+        self.assertEqual(self.balances(), [20, 0])

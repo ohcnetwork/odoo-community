@@ -77,10 +77,10 @@ class CallApiTests(SimpleTestCase):
             self.assertTrue(sent.startswith("Basic "))
             shown = "\n".join(logs.output)
             self.assertNotIn(sent.removeprefix("Basic "), shown)
-            self.assertIn("late", shown)
+            self.assertNotIn("late", shown)
 
             logs.output.clear()
-            OdooConnector.call_api("api/endpoint", {"phone": "99"}, log_response=False)
+            OdooConnector.call_api("api/endpoint", {"phone": "99"})
             self.assertNotIn("99", "\n".join(logs.output))
             self.assertNotIn("Asha", "\n".join(logs.output))
 
@@ -95,3 +95,20 @@ class CallApiTests(SimpleTestCase):
             self.assertRaisesMessage(ValidationError, "Payslip not found"),
         ):
             OdooConnector.download("api/file")
+
+    def test_no_redirect_and_no_sensitive_query_in_logs(self):
+        with (
+            self.request(return_value=odoo_answer(302)) as request,
+            self.assertLogs("care_odoo_community.connector.connector", "ERROR") as logs,
+            self.assertRaises(OdooError),
+        ):
+            OdooConnector.call_api("api/session?x_care_id=private", {}, "GET")
+        self.assertIs(request.call_args.kwargs["allow_redirects"], False)
+        self.assertNotIn("private", str(logs.output))
+
+    def test_non_json_and_negative_acknowledgements_fail(self):
+        html = odoo_answer()
+        html.json.side_effect = ValueError("html")
+        for response in (html, odoo_answer(body={"success": False}), odoo_answer(body=[1])):
+            with self.request(return_value=response), self.assertRaises(OdooError):
+                OdooConnector.call_api("api/endpoint", {})

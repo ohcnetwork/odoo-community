@@ -1,68 +1,19 @@
-from care.emr.models.product import Product
-
 from care_odoo_community.connector.connector import OdooConnector
 from care_odoo_community.resources.product_category.spec import CategoryData
-from care_odoo_community.resources.product_product.spec import ProductData, TaxData
-from care_odoo_community.resources.utils import (
-    get_base_price_from_definition,
-    get_purchase_price_from_definition,
-    get_taxes_from_definition,
-)
+from care_odoo_community.resources.product_product.spec import ProductData
+from care_odoo_community.resources.utils import taxes_for
 
 
 class OdooProductProductResource:
-    def sync_product_to_odoo_api(self, charge_item_definition, hsn: str = "") -> int | None:
-        """
-        Synchronize a charge item definition to Odoo as a product.
-
-        Args:
-            charge_item_definition: ChargeItemDefinition instance
-
-        Returns:
-            Odoo product ID if successful, None otherwise
-        """
-        base_price = get_base_price_from_definition(charge_item_definition)
-        purchase_price = get_purchase_price_from_definition(charge_item_definition)
-
-        taxes = []
-        for tax in get_taxes_from_definition(charge_item_definition):
-            taxes.append(
-                TaxData(
-                    tax_name=tax["code"]["display"],
-                    tax_percentage=float(tax["factor"]),
-                )
-            )
+    def sync_product_to_odoo_api(self, charge_item_definition) -> int:
+        components = charge_item_definition.price_components or []
+        base = next((c["amount"] for c in components if c["monetary_component_type"] == "base"), 0)
         data = ProductData(
-            product_name=f"{charge_item_definition.title}",
+            product_name=charge_item_definition.title,
             x_care_id=str(charge_item_definition.external_id),
-            mrp=float(base_price),
-            cost=float(purchase_price),
+            mrp=base,
             category=CategoryData.of(charge_item_definition.category),
-            taxes=taxes,
-            hsn=hsn,
+            taxes=taxes_for(components),
             status=charge_item_definition.status,
-        ).model_dump()
-
-        response = OdooConnector.call_api("api/add/product", data)
-        return response.get("product", {}).get("id")
-
-    def sync_product_from_product_model(self, product: Product) -> int | None:
-        """
-        Synchronize a product to Odoo if it has a charge item definition.
-
-        Args:
-            product: Product instance
-
-        Returns:
-            Odoo product ID if successful, None otherwise
-        """
-        if not product.charge_item_definition:
-            return None
-
-        hsn = (
-            product.product_knowledge.alternate_identifier
-            if product.product_knowledge and product.product_knowledge.alternate_identifier
-            else ""
-        )
-
-        return self.sync_product_to_odoo_api(product.charge_item_definition, hsn)
+        ).model_dump(mode="json", exclude_none=True)
+        return OdooConnector.call_api("api/add/product", data)["product"]["id"]

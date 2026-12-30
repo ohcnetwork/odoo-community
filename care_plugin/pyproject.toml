@@ -4,14 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "care_odoo_community"
-version = "0.1.0"
+version = "0.2.0"
 description = "Care plugin that connects Care with Odoo Community"
 readme = "README.md"
-authors = [{ name = "Open Health Care Network", email = "support@ohc.network" }]
+authors = [{ name = "Open Healthcare Network", email = "support@ohc.network" }]
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.13"
-dependencies = ["django", "celery", "djangorestframework", "requests"]
+dependencies = ["django", "celery", "djangorestframework", "requests", "pydantic>=2.7,<3"]
 
 [project.urls]
 homepage = "https://github.com/ohcnetwork/odoo-community"

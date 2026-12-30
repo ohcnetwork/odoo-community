@@ -1,6 +1,7 @@
-from pydantic import BaseModel
+from . import CareRequest, Identifier
 
-class CategoryData(BaseModel):
-    category_name: str
-    x_care_id: str
+
+class CategoryData(CareRequest):
+    category_name: Identifier
+    x_care_id: Identifier
     parent_x_care_id: str | None = None

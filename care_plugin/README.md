@@ -1,88 +1,56 @@
-# care_odoo_community
+# CARE server plugin for Odoo Community 20
 
-The [Care](https://github.com/ohcnetwork/care) plugin that connects Care with the Odoo Community add-ons in this
-repository. To set up Odoo itself, see [docs/community.md](../docs/community.md).
-
-It is a plugin of its own: [care_odoo_be](https://github.com/ohcnetwork/care_odoo_be) (`care_odoo`) is for Odoo
-Enterprise. Install one or the other. Care refuses to start with both, as each would send every bill and payment.
-
-## What it sends to Odoo
-
-| From Care | In Odoo | NABH OEs |
-| --- | --- | --- |
-| Suppliers, and completed purchase deliveries with the quantity ordered | Suppliers and draft vendor bills with a goods receipt number | FPM.1.e, FPM.2 |
-| Services, products and their categories | Products with GST | FPM.3.d |
-| Issued and cancelled invoices, with discounts and the insurance tag | Customer invoices and credit notes | FPM.3.d, FPM.4.d |
-| Payments, cash sessions and handovers | Payments and cash sessions | FPM.3.e |
-| Staff, their departments and roles | Employees and departments | HRM.1.a, HRM.1.b |
-| Patients per department, every night | Workload for the staffing forecast | HRM.1.f |
-
-Staff read their own record back through Care, and nobody else's:
-
-| Endpoint | Returns |
-| --- | --- |
-| `GET /api/care_odoo_community/employee/me/` | Department, shifts, training, induction steps, forms, appraisal and payslips |
-| `GET /api/care_odoo_community/employee/me/payslip/<id>/` | One of their payslips as a PDF |
+Install this Python package on the CARE API, worker and Beat scheduler. The [Odoo modules](../docs/community.md) run on the Odoo server. Use one integration per CARE deployment and Odoo company. Remove the Enterprise plug `care_odoo` before enabling this one. Running both would duplicate writes.
 
 ## Install
 
-Add it to Care's `plug_config.py`, or as JSON to `ADDITIONAL_PLUGS`:
+Build the wheel from a reviewed checkout, place it in the CARE build context and add this entry to CARE's `ADDITIONAL_PLUGS` JSON list. Adjust the path to match the file in the CARE image. The CARE plug manager passes the package path to pip. Keep the same plug list and configuration on all processes.
+
+```json
+[
+  {
+    "name": "care_odoo_community",
+    "package_name": "/opt/plugins/care_odoo_community-0.2.0-py3-none-any.whl",
+    "version": ""
+  }
+]
+```
+
+Run the normal CARE plug installation step, then `python manage.py migrate` and `python manage.py check`. Use a secret store to supply credentials. Settings in the plug's `configs` take precedence over environment variables.
+
+| Setting | Purpose |
+| --- | --- |
+| `CARE_ODOO_HOST`, `CARE_ODOO_DATABASE` | Required hostname without scheme, port or path, and Odoo database |
+| `CARE_ODOO_USERNAME`, `CARE_ODOO_PASSWORD` | Required dedicated login and API key or service password |
+| `CARE_ODOO_PROTOCOL`, `CARE_ODOO_PORT` | HTTPS and standard port by default. Reserve HTTP for local tests |
+| `CARE_ODOO_INVENTORY_SYNC` | Import mapped stock and send dispenses, returns and cancellations |
+| `CARE_ODOO_STOCK_MAX_AGE_SECONDS` | Maximum snapshot age before blocking dispensing, default 300 seconds |
+| `CARE_ODOO_BILLING_SYNC` | Send new issued invoices, patient payments, refunds and cancellations |
+| `CARE_PATIENT_OFFICIAL_IDENTIFIER` | Optional CARE identifier configuration UUID to supply a patient reference on bills |
+| `CARE_ODOO_CASH_SESSIONS` | Require cash sessions for cash payments. Enable with billing and the cash module |
+| `CARE_ODOO_HR_SYNC` | Send staff and department changes and schedule aggregate workload updates |
+
+All four feature flags default to `false`. Set them explicitly to `true` after configuration. Run CARE Celery workers and one Beat scheduler. Changing environment variables requires restarting all three processes.
+
+## Operations
+
+Follow the [dispensing store guide](../docs/inventory-care.md) before enabling stock sync. Start with an empty CARE dispensing store. Configure Odoo lots and units and run `python manage.py sync_odoo_inventory`. Purchases, receiving, warehouse transfers and vendor bills stay in Odoo.
+
+For [billing](../care_connector/README.rst), configure journals, payment methods, taxes and currency first. Invoices carry the patient name and UUID, optional reference, charge descriptions, prices, discounts and taxes. When CARE omits an issue date, the plugin uses the local date of issuance. Restrict access to both databases, backups and worker logs. Acknowledged billing events retain the document identifiers and discard their queued payload. No historical documents are exported automatically.
+
+The billing worker processes queued documents in order for each account. It retries every minute. Run `python manage.py sync_odoo_billing` to attempt up to 100 events immediately. Unsent events cause the command to exit with an error. Check the oldest pending event for each affected account. For example, in the Django shell use
 
 ```python
-Plug(
-    name="care_odoo_community",
-    package_name="git+https://github.com/ohcnetwork/odoo-community.git",
-    version="@main#subdirectory=care_plugin",
-    configs={
-        "CARE_ODOO_HOST": "localhost",
-        "CARE_ODOO_PORT": "8069",
-        "CARE_ODOO_PROTOCOL": "http",
-        "CARE_ODOO_DATABASE": "odoo",
-        "CARE_ODOO_USERNAME": "care-integration",
-        "CARE_ODOO_PASSWORD": "...",
-    },
-)
+from care_odoo_community.models import BillingEvent
+
+for event in BillingEvent.objects.filter(sent_at=None).order_by("id")[:100]:
+    print(event.pk, event.operation, event.document_id, event.created_at, event.failed_at)
 ```
 
-Then send what Care already has. This includes staff, for whom no induction is started:
+Check the corresponding Odoo record, currency, configuration and access rights. Reconcile conflicts with accounting before replay. Never edit the queued identifiers, mark rows as sent manually or submit a duplicate payment. Alert on pending rows older than the normal retry interval and on failed stock or billing tasks.
 
-```bash
-python manage.py sync_to_odoo all
-python manage.py sync_to_odoo workload --days 60   # optional: more history for the staffing forecast
-```
-
-Later changes are sent as they happen. Staff and patient counts need the Celery worker and beat.
-
-## Settings
-
-Each one is read from `configs`, then from the environment.
-
-| Setting | Meaning |
-| --- | --- |
-| `CARE_ODOO_HOST`, `CARE_ODOO_DATABASE`, `CARE_ODOO_USERNAME`, `CARE_ODOO_PASSWORD` | Where Odoo is and how to sign in. Required |
-| `CARE_ODOO_PROTOCOL` | `http` or `https`. `https` by default |
-| `CARE_ODOO_PORT` | Left out of the address when empty |
-| `CARE_ODOO_HR_SYNC` | Staff and patient counts. On by default. Set to `false` when Odoo is used for finance only |
-| `CARE_ODOO_GRN_SEQUENCE_MAP` | Which goods receipt sequence a store uses: `<location id>=grn.number.sequence,...`, or a dict in `configs`. Child locations need their own entry. Other stores get their number when the bill is posted |
-| `CARE_ODOO_INTERNAL_SUPPLIER_ID` | Suppliers, by ID, whose deliveries are not billed |
-| `CARE_INSURANCE_TAG_ID` | The ID of the account tag for insured patients. Their invoices can be claimed, and Care only records an insurer's payment on accounts with this tag |
-| `CARE_PATIENT_OFFICIAL_IDENTIFIER` | The patient identifier shown on invoices |
-| `CARE_ODOO_CLEANUP_DELAY_SECONDS` | How long to wait before checking that Care kept what it sent. 30 by default |
-
-## Vendor bills
-
-Completing a purchase delivery creates a draft vendor bill. While it is a draft, reopening and completing the delivery
-updates the same bill, and abandoning the delivery cancels it. Once the bill is posted, Care refuses both: reset the bill
-to draft in Odoo first.
-
-## Cash sessions
-
-A cash payment needs an open cash session. Cashiers open one in Care with the [cash screens](../cash_screens).
+Use `python manage.py sync_to_odoo list` for optional imports. Preview a specific import with `--dry-run`. The `all` selection includes the billing catalog and staff only when their features are enabled. Importing supplier contacts requires explicit selection. Staff sync creates employee records and leaves Odoo login and access management to administrators.
 
 ## Tests
 
-From a Care checkout with this plugin installed and configured:
-
-```bash
-python manage.py test care_odoo_community
-```
+From the CARE checkout, with test credentials and feature flags at their defaults, run `python manage.py test care_odoo_community`. The [live purchase and return test](../docs/inventory-care.md#run-the-optional-http-integration-test) uses a separate disposable Odoo database and explicit opt-in. Rehearse the [legacy cutover](../docs/upgrade.md) before upgrading an existing deployment.

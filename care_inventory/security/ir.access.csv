@@ -1,0 +1,9 @@
+id,name,model_id,group_id/id,operation,domain
+access_store_read,CARE dispensing locations,care.stock.location,stock.group_stock_user,r,
+access_batch_read,CARE product batches,care.stock.batch,stock.group_stock_user,r,
+access_event_read,CARE movement history,care.stock.event,stock.group_stock_user,r,
+access_store_manager,Configure CARE locations,care.stock.location,stock.group_stock_manager,cru,
+access_batch_manager,Configure CARE batches,care.stock.batch,stock.group_stock_manager,cru,
+store_company_rule,CARE dispensing locations by company,care.stock.location,,crud,"[('company_id', 'in', company_ids)]"
+batch_company_rule,CARE products by company,care.stock.batch,,crud,"[('company_id', 'in', company_ids)]"
+event_company_rule,CARE stock movements by company,care.stock.event,,crud,"[('company_id', 'in', company_ids)]"

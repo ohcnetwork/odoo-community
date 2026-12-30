@@ -5,7 +5,7 @@
         <field name="name">cash.session.list</field>
         <field name="model">cash.session</field>
         <field name="arch" type="xml">
-            <list string="Cash Sessions" decoration-success="status == 'open'" decoration-muted="status == 'closed'">
+            <list string="Cash Sessions" create="0" decoration-success="status == 'open'" decoration-muted="status == 'closed'">
                 <field name="external_user_name"/>
                 <field name="counter_id"/>
                 <field name="status" widget="badge" decoration-success="status == 'open'" decoration-info="status == 'closed'"/>
@@ -13,12 +13,9 @@
                 <field name="expected_amount"/>
                 <field name="opened_at"/>
                 <field name="closed_at" optional="hide"/>
-                <field name="closing_difference" optional="hide"/>
-                <field name="difference_status" widget="badge" 
+                <field name="difference_status" widget="badge"
                     decoration-danger="difference_status == 'open'"
-                    decoration-warning="difference_status == 'recoverable'"
-                    decoration-success="difference_status == 'recovered'"
-                    decoration-muted="difference_status == 'written_off'"
+                    decoration-success="difference_status == 'reviewed'"
                     invisible="difference_status == 'none'"/>
             </list>
         </field>
@@ -29,9 +26,9 @@
         <field name="name">cash.session.form</field>
         <field name="model">cash.session</field>
         <field name="arch" type="xml">
-            <form string="Cash Session">
+            <form string="Cash Session" create="0" duplicate="0">
                 <header>
-                    <field name="status" widget="statusbar" statusbar_visible="open,closed"/>
+                    <field name="status" readonly="1" widget="statusbar" statusbar_visible="open,closed"/>
                 </header>
                 <sheet>
                     <div class="oe_button_box" name="button_box">
@@ -62,22 +59,18 @@
                             <field name="payment_count" readonly="1"/>
                         </group>
                     </group>
-                    
+
                     <!-- Closing Section (visible when closed) -->
                     <group string="Closing Details" invisible="status != 'closed'">
                         <group>
                             <field name="closing_expected" readonly="1"/>
-                            <field name="closing_declared" readonly="1"/>
-                            <field name="closing_difference" readonly="1"/>
                         </group>
                         <group>
                             <field name="closed_by_name" readonly="1"/>
-                            <field name="closing_denominations" readonly="1" widget="json"/>
                         </group>
                     </group>
-                    
-                    <!-- Variance Resolution (visible when variance exists) -->
-                    <group string="Variance Resolution" invisible="difference_status == 'none'">
+
+                    <group string="Balance Review" invisible="difference_status == 'none'">
                         <group>
                             <field name="difference_status"/>
                             <field name="difference_note"/>
@@ -148,7 +141,7 @@
                 No cash sessions found
             </p>
             <p>
-                Cash sessions are created from the Care system when a cashier starts their shift.
+                Cash sessions are created from CARE when a cashier starts their shift.
             </p>
         </field>
     </record>
@@ -164,7 +157,7 @@
                 No sessions pending review
             </p>
             <p>
-                Sessions with unresolved variances will appear here.
+                Sessions with outstanding balances will appear here.
             </p>
         </field>
     </record>

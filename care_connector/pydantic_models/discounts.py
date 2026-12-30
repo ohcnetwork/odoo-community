@@ -1,17 +1,17 @@
-from pydantic import BaseModel
-from enum import Enum
+from typing import Literal
 
-class DiscountGroup(BaseModel):
-    x_care_id: str
-    name: str
+from pydantic import Field
 
-class DiscountType(Enum):
-    amount = 'amount'
-    factor = 'factor'
+from . import CareRequest, Identifier
 
-class InvoiceDiscounts(BaseModel):
-    name: str
+
+class DiscountGroup(CareRequest):
+    x_care_id: Identifier
+    name: Identifier
+
+
+class InvoiceDiscounts(CareRequest):
     discount_group: DiscountGroup
-    discount_type: DiscountType
-    rate: float = 0.0
-    disc_amt: float = 0.0
+    discount_type: Literal["amount", "factor"]
+    rate: float = Field(ge=0)
+    disc_amt: float | None = None

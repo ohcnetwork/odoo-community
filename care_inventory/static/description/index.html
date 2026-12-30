@@ -1,0 +1,32 @@
+<section class="oe_container">
+  <div class="oe_row oe_spaced">
+    <div class="oe_span12">
+      <h2 class="oe_slogan">CARE Pharmacy Inventory</h2>
+      <h3 class="oe_slogan">From an Odoo receipt to a CARE dispense</h3>
+      <p>Purchase, receive, transfer and count medicine in Odoo. Publish available quantities to CARE at the locations where staff dispense to patients.</p>
+    </div>
+  </div>
+  <div class="oe_row oe_spaced">
+    <div class="oe_span4"><h3>01 &nbsp; Receive</h3><p>Validate a purchase receipt in Odoo. Transfer units to a dispensing shelf. Review Unmapped stock to link each new lot to CARE.</p></div>
+    <div class="oe_span4"><h3>02 &nbsp; Dispense</h3><p>CARE shows unreserved whole units. A recorded issue reduces the CARE balance and queues one Odoo movement for that dispense.</p></div>
+    <div class="oe_span4"><h3>03 &nbsp; Reconcile</h3><p>Follow issues, patient returns and reversals in Dispensing history. Retry a movement safely using the same event identifier.</p></div>
+  </div>
+  <div class="oe_row oe_spaced">
+    <div class="oe_span12">
+      <h3>Example for one lot</h3>
+      <table class="table table-striped">
+        <thead><tr><th>Action</th><th>On shelf</th><th>Reserved</th><th>Available in CARE after sync</th></tr></thead>
+        <tbody>
+          <tr><td>Receive and transfer 10 units</td><td>10</td><td>0</td><td>10</td></tr>
+          <tr><td>Reserve 3 units in Odoo</td><td>10</td><td>3</td><td>7</td></tr>
+          <tr><td>Dispense 2 units in CARE</td><td>8</td><td>3</td><td>5</td></tr>
+          <tr><td>Return 1 usable unit</td><td>9</td><td>3</td><td>6</td></tr>
+        </tbody>
+      </table>
+      <h3>Deployment requirements</h3>
+      <p>Requires CARE Connector, Purchase, Inventory and Expiration Dates on Odoo Community 20. Use a self-hosted server with the Python packages packaging and Pydantic 2.7 or later in the 2.x series. The companion CARE plugin requires Celery and a scheduler. Configure HTTPS and a dedicated Odoo service account.</p>
+      <p>Use existing CARE products and dedicated internal locations. One Odoo inventory unit must equal one CARE dispensing unit. Lot tracked and untracked stock are supported. Serial numbers, sealed packages and consigned stock are excluded.</p>
+      <p>Updates run asynchronously. Keep dispensing shelves free from competing withdrawals and monitor failed events. Stock requests include product, location, facility, dispense and event identifiers. They omit patient demographics.</p>
+    </div>
+  </div>
+</section>

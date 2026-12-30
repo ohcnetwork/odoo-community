@@ -1,5 +1,11 @@
 id,name,model_id,group_id/id,operation,domain
-access_cash_session,cash.session,cash.session,base.group_user,cru,
-access_cash_session_manager,cash.session.manager,cash.session,account.group_account_manager,crud,
-access_cash_transfer,cash.transfer,cash.transfer,base.group_user,cru,
-access_cash_transfer_manager,cash.transfer.manager,cash.transfer,account.group_account_manager,crud,
+access_cash_session,cash.session,cash.session,account.group_account_invoice,r,
+access_cash_session_read,cash.session.read,cash.session,account.group_account_readonly,r,
+access_cash_session_manager,cash.session.manager,cash.session,account.group_account_manager,ru,
+access_cash_session_integration,cash.session.integration,cash.session,care_connector.group_care_integration,cru,
+cash_session_company_rule,Cash session companies,cash.session,,crud,"[('company_id', 'in', company_ids)]"
+access_cash_transfer,cash.transfer,cash.transfer,account.group_account_invoice,r,
+access_cash_transfer_manager,cash.transfer.manager,cash.transfer,account.group_account_manager,r,
+access_cash_transfer_read,cash.transfer.read,cash.transfer,account.group_account_readonly,r,
+access_cash_transfer_integration,cash.transfer.integration,cash.transfer,care_connector.group_care_integration,cru,
+cash_transfer_company_rule,Cash transfer companies,cash.transfer,,crud,"[('company_id', 'in', company_ids)]"

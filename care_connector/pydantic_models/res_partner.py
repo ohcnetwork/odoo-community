@@ -1,38 +1,20 @@
-from pydantic import BaseModel
-from enum import Enum
+from typing import Literal
+
+from . import CareRequest, Identifier
 
 
-class PartnerType(Enum):
-    person = 'person'
-    company = 'company'
-
-class PartnerStatus(Enum):
-    active = 'active'
-    retired = 'retired'
-    draft = 'draft'
-
-class GenderType(Enum):
-    male = "male"
-    female = "female"
-    other = "other"
-
-
-class PartnerData(BaseModel):
-    name: str
-    x_care_id: str
+class PartnerData(CareRequest):
+    name: Identifier
+    x_care_id: Identifier
+    partner_type: Literal["person", "company"]
     email: str | None = None
     phone: str | None = None
-    state: str | None = None
-    partner_type: PartnerType
-    agent: bool | None = None
-    pan: str | None = None
-    status: PartnerStatus | None = None
-    birthdate: str | None = None  # Format: DD-MM-YYYY
-    gender: GenderType | None = None
-    ref: str | None = None  # Reference/identifier for customer
-    # Address fields
+    ref: str | None = None
     street: str | None = None
     street2: str | None = None
     city: str | None = None
     zip: str | None = None
-    country_code: str | None = None  # ISO country code e.g. "IN"
+    state: str | None = None
+    country_code: str | None = None
+    pan: str | None = None
+    status: Literal["active", "retired", "draft"] | None = None

@@ -1,0 +1,75 @@
+from uuid import uuid5
+
+from django.db import models
+
+
+class OdooStock(models.Model):
+    """The inventory row is also the lock shared by CARE dispensing and Odoo snapshots."""
+
+    item = models.OneToOneField("emr.InventoryItem", primary_key=True, on_delete=models.PROTECT)
+    synced_at = models.DateTimeField(null=True)
+    revision = models.PositiveBigIntegerField(default=0)
+
+
+class StockMove(models.Model):
+    """Durable stock outbox and return allocations. Retain acknowledged rows for reversals."""
+
+    class Action(models.TextChoices):
+        DISPENSE = "dispense"
+        CANCEL = "cancel"
+        RETURN = "return"
+        CANCEL_RETURN = "cancel_return"
+
+    stock = models.ForeignKey(OdooStock, on_delete=models.PROTECT)
+    source_id = models.UUIDField()
+    dispense_id = models.UUIDField()
+    action = models.CharField(max_length=16, choices=Action)
+    quantity = models.DecimalField(max_digits=20, decimal_places=6)
+    created_at = models.DateTimeField(auto_now_add=True)
+    sent_at = models.DateTimeField(null=True)
+    failed_at = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["source_id", "dispense_id", "action"], name="care_odoo_unique_move"),
+            models.CheckConstraint(condition=models.Q(quantity__gt=0), name="care_odoo_positive_move"),
+        ]
+        indexes = [
+            models.Index(fields=["stock", "id"], condition=models.Q(sent_at=None), name="care_odoo_pending"),
+        ]
+
+    @property
+    def event_id(self):
+        # A single patient return can cover multiple dispenses of the same batch.
+        token = self.source_id
+        if self.action in (self.Action.RETURN, self.Action.CANCEL_RETURN):
+            token = uuid5(self.source_id, str(self.dispense_id))
+        return f"{token}:{self.action}"
+
+
+class BillingEvent(models.Model):
+    """Freeze document contents at issue. Erase the queued payload on acknowledgement."""
+
+    class Operation(models.TextChoices):
+        INVOICE = "invoice"
+        PAYMENT = "payment"
+        CANCEL_INVOICE = "cancel_invoice"
+        CANCEL_PAYMENT = "cancel_payment"
+
+    operation = models.CharField(max_length=16, choices=Operation)
+    document_id = models.UUIDField()
+    account_id = models.UUIDField()
+    payload = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    sent_at = models.DateTimeField(null=True)
+    failed_at = models.DateTimeField(null=True)
+    odoo_id = models.PositiveBigIntegerField(null=True)
+    odoo_number = models.CharField(max_length=1024, default="")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["operation", "document_id"], name="care_odoo_unique_document"),
+        ]
+        indexes = [
+            models.Index(fields=["account_id", "id"], condition=models.Q(sent_at=None), name="care_odoo_billing")
+        ]

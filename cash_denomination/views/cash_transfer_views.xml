@@ -5,8 +5,8 @@
         <field name="name">cash.transfer.list</field>
         <field name="model">cash.transfer</field>
         <field name="arch" type="xml">
-            <list string="Cash Transfers" 
-                decoration-warning="status == 'pending'" 
+            <list string="Cash Transfers" create="0"
+                decoration-warning="status == 'pending'"
                 decoration-success="status == 'accepted'"
                 decoration-danger="status == 'rejected'">
                 <field name="from_user_name"/>
@@ -14,7 +14,7 @@
                 <field name="to_user_name"/>
                 <field name="to_counter_name"/>
                 <field name="amount"/>
-                <field name="status" widget="badge" 
+                <field name="status" widget="badge"
                     decoration-warning="status == 'pending'"
                     decoration-success="status == 'accepted'"
                     decoration-danger="status == 'rejected'"/>
@@ -30,13 +30,13 @@
         <field name="name">cash.transfer.form</field>
         <field name="model">cash.transfer</field>
         <field name="arch" type="xml">
-            <form string="Cash Transfer">
+            <form string="Cash Transfer" create="0" duplicate="0">
                 <header>
-                    <field name="status" widget="statusbar" statusbar_visible="pending,accepted,rejected"/>
+                    <field name="status" readonly="1" widget="statusbar" statusbar_visible="pending,accepted,rejected"/>
                 </header>
                 <sheet>
                     <div class="oe_button_box" name="button_box">
-                        <button name="action_view_journal_entry" type="object" 
+                        <button name="action_view_journal_entry" type="object"
                             class="oe_stat_button" icon="book"
                             invisible="not journal_entry_id">
                             <span>Journal Entry</span>

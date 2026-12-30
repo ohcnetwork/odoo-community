@@ -1,98 +1,32 @@
 import Decimal from "decimal.js";
-import * as React from "react";
 
-import { ACCOUNTING_PRECISION, round, toNumber } from "@/lib/decimal";
-import { cn } from "@/lib/utils";
+import { ACCOUNTING_PRECISION, toNumber } from "@/lib/decimal";
 
-import { Input } from "@/components/ui/input";
-
-// Currency configuration
-export const CURRENCY_CODE = "INR";
-export const CURRENCY_SYMBOL = "₹";
-
-export const numberFormatter = new Intl.NumberFormat("en-IN", {
-  style: "currency",
-  currency: CURRENCY_CODE,
-});
-
-export const numberFormatterWithoutCurrency = new Intl.NumberFormat("en-IN", {
-  style: "decimal",
-  minimumFractionDigits: ACCOUNTING_PRECISION,
-});
-
-// Helper function to get currency symbol
-export const getCurrencySymbol = () => CURRENCY_SYMBOL;
-
-function MonetaryDisplay({
-  amount,
-  factor,
-  fallback,
-  hideCurrency = false,
-  ...props
-}: {
-  factor?: string | number | Decimal | null;
-  amount?: string | number | Decimal | null;
-  fallback?: React.ReactNode;
-  hideCurrency?: boolean;
-} & React.ComponentProps<"data">) {
-  amount &&= round(amount);
-
-  if ((amount ?? factor) == null) {
-    return fallback ?? "-";
+export function formatMoney(
+  amount: string | number | Decimal,
+  currency: string | null,
+) {
+  const options: Intl.NumberFormatOptions = {
+    minimumFractionDigits: ACCOUNTING_PRECISION,
+    maximumFractionDigits: ACCOUNTING_PRECISION,
+  };
+  if (currency) {
+    options.style = "currency";
+    options.currency = currency;
   }
+  return new Intl.NumberFormat(undefined, options).format(toNumber(amount));
+}
 
+export function MonetaryDisplay({
+  amount,
+  currency,
+}: {
+  amount: string | number | Decimal;
+  currency: string | null;
+}) {
   return (
-    <data
-      data-slot="monetary-value"
-      data-monetary-type={amount ? "amount" : "factor"}
-      data-amount={amount}
-      data-factor={factor}
-      {...props}
-    >
-      {amount != null &&
-        (hideCurrency
-          ? numberFormatterWithoutCurrency.format(toNumber(amount)).toString()
-          : numberFormatter.format(toNumber(amount)).toString())}
-      {factor != null && `${round(factor)}%`}
+    <data data-slot="monetary-value" value={amount.toString()}>
+      {formatMoney(amount, currency)}
     </data>
   );
 }
-
-function MonetaryAmountInput({
-  hideCurrency = false,
-  ...props
-}: React.ComponentProps<typeof Input> & {
-  hideCurrency?: boolean;
-}) {
-  const pattern = `^\\d*\\.?\\d{0,${ACCOUNTING_PRECISION}}$`;
-
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const value = e.target.value;
-    // Allow empty value, numbers with up to ACCOUNTING_PRECISION decimal places
-    if (value === "" || new RegExp(pattern).test(value)) {
-      props.onChange?.(e);
-    }
-  };
-
-  return (
-    <div className="relative">
-      {!hideCurrency && (
-        <span className="font-medium absolute left-3 top-1/2 -translate-y-1/2 text-gray-600">
-          {CURRENCY_SYMBOL}
-        </span>
-      )}
-      <Input
-        type="text"
-        inputMode="decimal"
-        pattern={pattern}
-        placeholder={`0.${"0".repeat(ACCOUNTING_PRECISION)}`}
-        data-care-input="monetary-amount"
-        {...props}
-        onChange={handleChange}
-        className={cn(!hideCurrency && "pl-8", props.className)}
-      />
-    </div>
-  );
-}
-
-export { MonetaryAmountInput, MonetaryDisplay };

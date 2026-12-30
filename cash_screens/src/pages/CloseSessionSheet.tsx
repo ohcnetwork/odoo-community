@@ -11,7 +11,7 @@ import {
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { isPositive, toNumber } from "@/lib/decimal";
+import { isPositive, isZero } from "@/lib/decimal";
 import { mutate } from "@/lib/request";
 import { query } from "@/lib/request";
 
@@ -20,10 +20,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
-import {
-  MonetaryDisplay,
-  numberFormatter,
-} from "@/components/ui/monetary-display";
+import { MonetaryDisplay, formatMoney } from "@/components/ui/monetary-display";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
   Sheet,
@@ -60,18 +57,18 @@ export default function CloseSessionSheet({
 }: CloseSessionSheetProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const [acknowledgedLiability, setAcknowledgedLiability] = useState(false);
+  const [acknowledgedBalance, setAcknowledgedBalance] = useState(false);
   const [selectedAction, setSelectedAction] =
     useState<CloseAction>("transfer_all");
 
-  const hasBalance = isPositive(session.expected_amount);
+  const hasBalance = !isZero(session.expected_amount);
   const hasPendingOutgoing = session.pending_outgoing_count > 0;
   const hasPendingIncoming = session.pending_incoming_count > 0;
   const hasPendingTransfers = hasPendingOutgoing || hasPendingIncoming;
 
   // Get all counters to show transfer options
   const { data: countersResponse } = useQuery({
-    queryKey: ["cash-counters", facilityId],
+    queryKey: ["cash-counters", facilityId, session.external_user_id],
     queryFn: query(cashSessionApi.listCounters, {
       pathParams: { facilityId: facilityId },
     }),
@@ -80,14 +77,16 @@ export default function CloseSessionSheet({
 
   // Find available destinations for transfer
   const availableDestinations =
-    countersResponse?.counters?.filter(
-      (c) =>
-        c.open_sessions.length > 0 &&
-        !c.open_sessions.some((s) => s.session_id === session.id),
+    countersResponse?.counters?.filter((c) =>
+      c.open_sessions.some(
+        (s) => s.external_user_id !== session.external_user_id,
+      ),
     ) ?? [];
 
   const hasMainCash = availableDestinations.some((c) => c.is_main_cash);
-  const hasOtherSessions = availableDestinations.length > 0;
+  const hasOtherSessions =
+    isPositive(session.expected_amount) && availableDestinations.length > 0;
+  const action = hasOtherSessions ? selectedAction : "close_with_balance";
 
   const { mutate: closeSession, isPending } = useMutation({
     mutationFn: mutate(cashSessionApi.closeSession, {
@@ -100,7 +99,7 @@ export default function CloseSessionSheet({
       });
       queryClient.invalidateQueries({ queryKey: ["cash-session-current"] });
       queryClient.invalidateQueries({ queryKey: ["cash-sessions"] });
-      setAcknowledgedLiability(false);
+      setAcknowledgedBalance(false);
       setSelectedAction("transfer_all");
       onSessionClosed();
     },
@@ -121,8 +120,7 @@ export default function CloseSessionSheet({
   };
 
   const canClose =
-    !hasBalance ||
-    (selectedAction === "close_with_balance" && acknowledgedLiability);
+    !hasBalance || (action === "close_with_balance" && acknowledgedBalance);
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -152,7 +150,10 @@ export default function CloseSessionSheet({
                 hasBalance ? "text-amber-700" : "text-green-700"
               }`}
             >
-              <MonetaryDisplay amount={session.expected_amount} />
+              <MonetaryDisplay
+                currency={session.currency}
+                amount={session.expected_amount}
+              />
             </p>
             {!hasBalance && (
               <p className="text-sm text-green-600 mt-1 flex items-center gap-1">
@@ -192,14 +193,15 @@ export default function CloseSessionSheet({
           {/* If balance exists, show options */}
           {hasBalance && (
             <>
-              {/* Warning about liability */}
+              {/* Warning about balance */}
               <Alert variant="destructive">
                 <TriangleAlert className="size-4" />
-                <AlertTitle>{t("balance_liability_warning_title")}</AlertTitle>
+                <AlertTitle>{t("balance_warning_title")}</AlertTitle>
                 <AlertDescription>
-                  {t("balance_liability_warning_description", {
-                    amount: numberFormatter.format(
-                      toNumber(session.expected_amount),
+                  {t("balance_warning_description", {
+                    amount: formatMoney(
+                      session.expected_amount,
+                      session.currency,
                     ),
                   })}
                 </AlertDescription>
@@ -211,13 +213,12 @@ export default function CloseSessionSheet({
                   {t("how_to_handle_balance")}
                 </Label>
                 <RadioGroup
-                  value={selectedAction}
+                  value={action}
                   onValueChange={(value) =>
                     setSelectedAction(value as CloseAction)
                   }
                   className="space-y-3"
                 >
-                  {/* Transfer option - recommended */}
                   {hasOtherSessions && (
                     <label className="flex items-start gap-3 rounded-lg border-2 border-primary/50 bg-primary/5 p-4 cursor-pointer hover:bg-primary/10 transition-colors">
                       <RadioGroupItem value="transfer_all" className="mt-1" />
@@ -226,9 +227,6 @@ export default function CloseSessionSheet({
                           <span className="font-medium">
                             {t("transfer_balance_first")}
                           </span>
-                          <Badge variant="primary" className="text-xs">
-                            {t("recommended")}
-                          </Badge>
                         </div>
                         <p className="text-sm text-gray-500 mt-1">
                           {hasMainCash
@@ -269,7 +267,6 @@ export default function CloseSessionSheet({
                     </label>
                   )}
 
-                  {/* Close with balance - not recommended */}
                   <label className="flex items-start gap-3 rounded-lg border border-red-200 bg-red-50/50 p-4 cursor-pointer hover:bg-red-50 transition-colors">
                     <RadioGroupItem
                       value="close_with_balance"
@@ -280,9 +277,6 @@ export default function CloseSessionSheet({
                         <span className="font-medium text-red-700">
                           {t("close_with_outstanding_balance")}
                         </span>
-                        <Badge variant="destructive" className="text-xs">
-                          {t("not_recommended")}
-                        </Badge>
                       </div>
                       <p className="text-sm text-red-600 mt-1">
                         {t("close_with_balance_warning")}
@@ -292,38 +286,32 @@ export default function CloseSessionSheet({
                 </RadioGroup>
               </div>
 
-              {/* Liability acknowledgment for closing with balance */}
-              {selectedAction === "close_with_balance" && (
+              {/* Balance confirmation for closing with balance */}
+              {action === "close_with_balance" && (
                 <div className="space-y-4">
                   <Alert className="bg-red-50 border-red-300">
                     <CircleAlert className="size-4 text-red-600" />
                     <AlertTitle className="text-red-800">
-                      {t("liability_acknowledgment_required")}
+                      {t("balance_acknowledgment_required")}
                     </AlertTitle>
-                    <AlertDescription className="text-red-700">
-                      <ul className="list-disc list-inside space-y-1 mt-2">
-                        <li>{t("liability_point_1")}</li>
-                        <li>{t("liability_point_2")}</li>
-                        <li>{t("liability_point_3")}</li>
-                      </ul>
-                    </AlertDescription>
                   </Alert>
 
                   <div className="flex items-start gap-3 rounded-lg border-2 border-red-300 p-4 bg-red-50">
                     <Checkbox
-                      id="acknowledge-liability"
-                      checked={acknowledgedLiability}
+                      id="acknowledge-balance"
+                      checked={acknowledgedBalance}
                       onCheckedChange={(checked) =>
-                        setAcknowledgedLiability(checked === true)
+                        setAcknowledgedBalance(checked === true)
                       }
                     />
                     <Label
-                      htmlFor="acknowledge-liability"
+                      htmlFor="acknowledge-balance"
                       className="text-sm text-red-800 cursor-pointer leading-relaxed"
                     >
-                      {t("acknowledge_liability_checkbox", {
-                        amount: numberFormatter.format(
-                          toNumber(session.expected_amount),
+                      {t("acknowledge_balance_checkbox", {
+                        amount: formatMoney(
+                          session.expected_amount,
+                          session.currency,
                         ),
                       })}
                     </Label>
@@ -355,7 +343,10 @@ export default function CloseSessionSheet({
               <div>
                 <span className="text-gray-500">{t("opening_balance")}</span>
                 <p className="font-medium">
-                  <MonetaryDisplay amount={session.opening_balance} />
+                  <MonetaryDisplay
+                    currency={session.currency}
+                    amount={session.opening_balance}
+                  />
                 </p>
               </div>
               <div>
@@ -367,7 +358,10 @@ export default function CloseSessionSheet({
                 <p
                   className={`font-medium ${hasBalance ? "text-amber-600" : "text-green-600"}`}
                 >
-                  <MonetaryDisplay amount={session.expected_amount} />
+                  <MonetaryDisplay
+                    currency={session.currency}
+                    amount={session.expected_amount}
+                  />
                 </p>
               </div>
             </div>
@@ -384,7 +378,7 @@ export default function CloseSessionSheet({
             {t("cancel")}
           </Button>
 
-          {hasBalance && selectedAction === "transfer_all" ? (
+          {hasBalance && action === "transfer_all" ? (
             <Button
               type="button"
               onClick={handleTransferAndClose}

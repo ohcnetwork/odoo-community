@@ -4,3 +4,17 @@ care_plugin
 cash_screens
 **/__pycache__
 **/tests
+.env*
+**/node_modules
+**/build
+**/dist
+**/.ruff_cache
+payroll
+payroll_account
+care_payroll
+care_hr_development
+care_hr_lifecycle
+dist
+scripts
+tests
+.github

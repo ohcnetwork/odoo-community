@@ -20,12 +20,12 @@ class WorkloadBatch(BaseModel):
 
 
 class CareWorkloadController(http.Controller):
-    @http.route("/api/care/hr/workload", type="http", auth="public", methods=["POST"], csrf=False)
+    @http.route("/api/care/hr/workload", type="http", auth="public", methods=["POST"], csrf=False, save_session=False)
     @care_api
     def workload(self, env, **kwargs):
         """Patients per department and day. Departments Odoo doesn't know yet are skipped."""
         rows = WorkloadBatch(**json.loads(request.httprequest.data)).workload
-        departments = env["hr.department"].search([("x_care_id", "in", [row.department for row in rows])])
+        departments = env["hr.department"].search([("company_id", "=", env.company.id), ("x_care_id", "in", [row.department for row in rows])])
         by_care_id = {department.x_care_id: department for department in departments}
         saved, Workload = 0, env["care.workload"].sudo()
         for row in rows:

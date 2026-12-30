@@ -2,6 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 
 import { query } from "@/lib/request";
 
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+
 import Page from "@/components/common/Page";
 
 import { useTranslation } from "@/hooks/useTranslation";
@@ -25,8 +28,13 @@ export default function CashManagementPage({
   const user = useAuthUser();
 
   // Get counters to check for active session
-  const { data: countersResponse, isLoading: isLoadingCounters } = useQuery({
-    queryKey: ["cash-counters", facilityId],
+  const {
+    data: countersResponse,
+    isLoading: isLoadingCounters,
+    isError: countersFailed,
+    refetch: retryCounters,
+  } = useQuery({
+    queryKey: ["cash-counters", facilityId, user.id],
     queryFn: query(cashSessionApi.listCounters, {
       pathParams: { facilityId: facilityId },
     }),
@@ -35,15 +43,20 @@ export default function CashManagementPage({
   // Find counter where current user has an active session
   const userCounter = countersResponse?.counters?.find((counter) =>
     counter.open_sessions.some(
-      (session) => session.external_user_id === user?.id,
+      (session) => session.external_user_id === user.id,
     ),
   );
 
   // Get current session if user has one - only fetch when we have a valid counter
   const counterXCareId = userCounter?.x_care_id;
 
-  const { data: sessionResponse, isLoading: isLoadingSession } = useQuery({
-    queryKey: ["cash-session-current", facilityId, counterXCareId],
+  const {
+    data: sessionResponse,
+    isLoading: isLoadingSession,
+    isError: sessionFailed,
+    refetch: retrySession,
+  } = useQuery({
+    queryKey: ["cash-session-current", facilityId, user.id, counterXCareId],
     queryFn: query(cashSessionApi.getCurrentSession, {
       pathParams: { facilityId: facilityId },
       body: {
@@ -51,6 +64,7 @@ export default function CashManagementPage({
       },
     }),
     enabled: !!counterXCareId,
+    refetchInterval: 30000,
   });
 
   const currentSession: SessionData | null = sessionResponse?.session ?? null;
@@ -62,19 +76,35 @@ export default function CashManagementPage({
     <Page title={t("cash_management")}>
       <div className="mx-auto max-w-4xl space-y-6 py-4">
         <div className="flex justify-end">
-          <SessionHistorySheet
-            facilityId={facilityId}
-            userId={user?.id ?? ""}
-          />
+          <SessionHistorySheet facilityId={facilityId} userId={user.id} />
         </div>
 
         {isLoading ? (
           <div className="flex items-center justify-center py-12">
             <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
           </div>
+        ) : countersFailed || sessionFailed ? (
+          <EmptyState
+            title={t("cash_session_unavailable")}
+            action={
+              <Button
+                onClick={() =>
+                  countersFailed ? retryCounters() : retrySession()
+                }
+              >
+                {t("try_again")}
+              </Button>
+            }
+          />
+        ) : !counters.length ? (
+          <EmptyState
+            title={t("no_cash_counters")}
+            description={t("configure_cash_counters")}
+          />
         ) : currentSession ? (
           <>
             <ActiveSessionCard
+              key={currentSession.id}
               session={currentSession}
               facilityId={facilityId}
             />

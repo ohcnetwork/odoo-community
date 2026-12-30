@@ -1,1 +1,1 @@
-from . import models, controllers, authentication, resources
+from . import models, controllers

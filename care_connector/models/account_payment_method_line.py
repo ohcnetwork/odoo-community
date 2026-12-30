@@ -1,17 +1,12 @@
-from odoo import models, fields
+from odoo import fields, models
 
 
 class AccountPaymentMethodLine(models.Model):
     _inherit = "account.payment.method.line"
 
     x_care_payment_code = fields.Selection(
-        selection=[
-            ("card", "Card"),
-            ("debit", "Debit"),
-            ("upi", "UPI"),
-        ],
-        string="Care Payment Code",
-        help="Code used by Care Connector API to identify this payment method. "
-        "When set, the API can route payments to this journal's payment method line "
-        "using the same journal_input field (e.g. 'card', 'debit' or 'upi').",
+        [("card", "Credit card"), ("debit", "Debit card")],
+        string="CARE payment code",
+        copy=False,
+        help="Map one bank payment method per direction and company to each CARE code.",
     )

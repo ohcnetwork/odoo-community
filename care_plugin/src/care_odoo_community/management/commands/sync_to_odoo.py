@@ -1,40 +1,3 @@
-"""
-Management command to sync Care data to Odoo.
-
-This is a comprehensive sync command that can sync multiple resource types.
-
-Usage examples:
-    # Sync all users
-    python manage.py sync_to_odoo users
-
-    # Sync specific users by username
-    python manage.py sync_to_odoo users --filter username=john
-
-    # Sync all products (ChargeItemDefinitions)
-    python manage.py sync_to_odoo products
-
-    # Sync all categories (ResourceCategories)
-    python manage.py sync_to_odoo categories
-
-    # Sync all suppliers (Organizations with org_type=product_supplier)
-    python manage.py sync_to_odoo suppliers
-
-    # Give existing staff an employee record in Odoo (care_hr), without starting inductions
-    python manage.py sync_to_odoo employees
-
-    # Send patients per department for the last 60 days, for the staffing forecast (care_hr_roster)
-    python manage.py sync_to_odoo workload --days 60
-
-    # Dry run to see what would be synced
-    python manage.py sync_to_odoo users --dry-run
-
-    # Sync with progress bar
-    python manage.py sync_to_odoo users --progress
-
-    # Continue on errors
-    python manage.py sync_to_odoo users --continue-on-error
-"""
-
 import logging
 import time
 from datetime import timedelta
@@ -71,21 +34,10 @@ def extract_error_message(exception):
 
 
 class Command(BaseCommand):
-    """
-    Sync Care data to Odoo ERP.
-
-    This command supports syncing multiple resource types including users,
-    products, categories, and suppliers.
-    """
-
-    help = "Sync Care data to Odoo ERP"
+    help = "Import selected CARE catalog and employee data into Odoo"
 
     # Available resource types and their sync handlers
     RESOURCE_TYPES = {
-        "users": {
-            "description": "Sync Care users to Odoo",
-            "handler": "_sync_users",
-        },
         "products": {
             "description": "Sync ChargeItemDefinitions as products to Odoo",
             "handler": "_sync_products",
@@ -118,7 +70,7 @@ class Command(BaseCommand):
             type=str,
             nargs="?",
             choices=[*self.RESOURCE_TYPES, *self.HR_RESOURCE_TYPES, "all", "list"],
-            help="The type of resource to sync (or 'all' to sync everything, 'list' to show available types)",
+            help="Choose a resource, 'all' for enabled catalog and staff imports, or 'list' for options",
         )
         parser.add_argument(
             "--filter",
@@ -151,12 +103,6 @@ class Command(BaseCommand):
             help="Show detailed progress for each record",
         )
         parser.add_argument(
-            "--include-deleted",
-            action="store_true",
-            default=False,
-            help="Include soft-deleted records (where applicable)",
-        )
-        parser.add_argument(
             "--days",
             type=int,
             default=30,
@@ -170,6 +116,10 @@ class Command(BaseCommand):
             self._list_resource_types()
             return
 
+        if options["batch_size"] < 1 or options["days"] < 1:
+            raise CommandError("Batch size and days must be positive")
+        if resource_type in self.HR_RESOURCE_TYPES and not plugin_settings.CARE_ODOO_HR_SYNC:
+            raise CommandError("Enable CARE_ODOO_HR_SYNC first")
         dry_run = options.get("dry_run")
         if dry_run:
             self.stdout.write(self.style.WARNING("DRY RUN MODE - No changes will be made\n"))
@@ -190,14 +140,18 @@ class Command(BaseCommand):
             self.stdout.write(f"  {name:15} - {info['description']}")
         self.stdout.write("-" * 60)
         self.stdout.write("\nUsage: python manage.py sync_to_odoo <resource_type>")
-        self.stdout.write("       python manage.py sync_to_odoo all  (sync everything)")
+        self.stdout.write("       python manage.py sync_to_odoo all  (sync enabled billing catalog and staff)")
 
     def _sync_all(self, options):
         """Sync all resource types."""
         self.stdout.write("Syncing all resource types to Odoo...\n")
         self.stdout.write("=" * 60)
 
-        resource_types = dict(self.RESOURCE_TYPES)
+        resource_types = {
+            name: self.RESOURCE_TYPES[name]
+            for name in ("categories", "products")
+            if plugin_settings.CARE_ODOO_BILLING_SYNC
+        }
         if plugin_settings.CARE_ODOO_HR_SYNC:
             resource_types.update(self.HR_RESOURCE_TYPES)
 
@@ -222,45 +176,11 @@ class Command(BaseCommand):
         filters = {}
         if filter_args:
             for f in filter_args:
-                if "=" in f:
-                    key, value = f.split("=", 1)
-                    filters[key] = value
+                if "=" not in f:
+                    raise CommandError("Filters must use field=value")
+                key, value = f.split("=", 1)
+                filters[key] = value
         return filters
-
-    def _sync_users(self, options):
-        """Sync users to Odoo."""
-        from care.users.models import User
-
-        from care_odoo_community.resources.res_user.resource import OdooUserResource
-
-        filters = self._parse_filters(options.get("filter"))
-        include_deleted = options.get("include_deleted")
-        dry_run = options.get("dry_run")
-        batch_size = options.get("batch_size")
-        continue_on_error = options.get("continue_on_error")
-        show_progress = options.get("progress")
-
-        # Build queryset
-        if include_deleted:
-            queryset = User.objects.get_entire_queryset()
-        else:
-            queryset = User.objects.all()
-
-        if filters:
-            queryset = queryset.filter(**filters)
-
-        queryset = queryset.order_by("id")
-
-        return self._process_queryset(
-            queryset=queryset,
-            resource_class=OdooUserResource,
-            sync_method="sync_user_to_odoo_api",
-            dry_run=dry_run,
-            batch_size=batch_size,
-            continue_on_error=continue_on_error,
-            show_progress=show_progress,
-            identifier_field="username",
-        )
 
     def _sync_products(self, options):
         """Sync ChargeItemDefinitions as products to Odoo."""
@@ -287,7 +207,7 @@ class Command(BaseCommand):
             batch_size=batch_size,
             continue_on_error=continue_on_error,
             show_progress=show_progress,
-            identifier_field="code",
+            identifier_field="external_id",
         )
 
     def _sync_categories(self, options):
@@ -375,7 +295,7 @@ class Command(BaseCommand):
             batch_size=options.get("batch_size"),
             continue_on_error=options.get("continue_on_error"),
             show_progress=options.get("progress"),
-            identifier_field="username",
+            identifier_field="external_id",
         )
 
     def _sync_workload(self, options):
@@ -437,44 +357,36 @@ class Command(BaseCommand):
         processed = 0
         start_time = time.time()
 
-        # Get IDs and process in batches
-        record_ids = list(queryset.values_list("id", flat=True))
+        for record in queryset.iterator(chunk_size=batch_size):
+            processed += 1
+            identifier = getattr(record, identifier_field, str(record.id))
 
-        for i in range(0, len(record_ids), batch_size):
-            batch_ids = record_ids[i : i + batch_size]
-            batch = queryset.model.objects.filter(id__in=batch_ids)
+            try:
+                if show_progress:
+                    self.stdout.write(f"[{processed}/{stats['total']}] Syncing: {identifier}...")
 
-            for record in batch:
-                processed += 1
-                identifier = getattr(record, identifier_field, str(record.id))
+                sync_func(record)
+                stats["success"] += 1
 
-                try:
-                    if show_progress:
-                        self.stdout.write(f"[{processed}/{stats['total']}] Syncing: {identifier}...")
+                if show_progress:
+                    self.stdout.write(self.style.SUCCESS("  ✓ Synced"))
 
-                    sync_func(record)
-                    stats["success"] += 1
+            except Exception as e:
+                stats["failed"] += 1
+                clean_error = extract_error_message(e)
+                error_msg = f"{identifier}: {clean_error}"
+                stats["errors"].append(error_msg)
 
-                    if show_progress:
-                        self.stdout.write(self.style.SUCCESS("  ✓ Synced"))
+                if show_progress:
+                    self.stdout.write(self.style.ERROR(f"  ✗ Failed: {clean_error}"))
 
-                except Exception as e:
-                    stats["failed"] += 1
-                    clean_error = extract_error_message(e)
-                    error_msg = f"{identifier}: {clean_error}"
-                    stats["errors"].append(error_msg)
+                logger.error(f"Failed to sync {identifier}: {clean_error}")
 
-                    if show_progress:
-                        self.stdout.write(self.style.ERROR(f"  ✗ Failed: {clean_error}"))
+                if not continue_on_error:
+                    raise CommandError(
+                        f"Sync failed for {identifier}: {clean_error}. Use --continue-on-error to skip failures."
+                    ) from e
 
-                    logger.error(f"Failed to sync {identifier}: {clean_error}")
-
-                    if not continue_on_error:
-                        raise CommandError(
-                            f"Sync failed for {identifier}: {clean_error}. Use --continue-on-error to skip failures."
-                        ) from e
-
-            # Progress update
             if not show_progress and processed % batch_size == 0:
                 elapsed = time.time() - start_time
                 rate = processed / elapsed if elapsed > 0 else 0

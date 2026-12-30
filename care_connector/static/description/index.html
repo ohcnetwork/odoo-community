@@ -1,0 +1,28 @@
+<section class="oe_container">
+  <div class="oe_row oe_spaced">
+    <div class="oe_span12">
+      <h2 class="oe_slogan">CARE Connector</h2>
+      <h3 class="oe_slogan">Bring patient billing from CARE into Odoo Community</h3>
+      <p>Keep your clinical workflow in CARE. Review customer invoices, credit notes and payments with your accounting team in Odoo. Link each transaction by its CARE identifier.</p>
+    </div>
+  </div>
+  <div class="oe_row oe_spaced">
+    <div class="oe_span6">
+      <h3>Review before posting</h3>
+      <p>The connector checks the patient, currency, tax configuration and document total. An inconsistent invoice stays in the CARE queue for investigation.</p>
+    </div>
+    <div class="oe_span6">
+      <h3>Recover after an interruption</h3>
+      <p>CARE stores each billing request with its transaction. Matching retries find the existing document. Conflicting requests with the same identifier are rejected.</p>
+    </div>
+  </div>
+  <div class="oe_row oe_spaced">
+    <div class="oe_span12">
+      <h3>Choose your integration</h3>
+      <p>Install CARE Pharmacy Inventory to manage purchasing and stock in Odoo. Add CARE for India to use Indian GST and UPI mappings. Billing, staffing and cash sessions are separately configurable.</p>
+      <h3>Requirements and privacy</h3>
+      <p>Use Odoo Community 20 on a server where you can install Python add-ons, packaging and Pydantic 2.7 or later in the 2.x series. Install the companion care_odoo_community plugin, migrations, Celery worker and scheduler on your CARE server. Use HTTPS and a dedicated account restricted to the relevant Odoo company.</p>
+      <p>Billing sends patient name, CARE ID, optional configured identifier, charge details and payment data to the configured Odoo server. Review local data protection requirements and restrict access to the database and backups. No hosted integration account is required.</p>
+    </div>
+  </div>
+</section>

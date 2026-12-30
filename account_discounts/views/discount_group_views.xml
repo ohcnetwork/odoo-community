@@ -6,6 +6,7 @@
         <field name="arch" type="xml">
             <list string="Discount Groups">
                 <field name="name"/>
+                <field name="company_id" groups="base.group_multi_company"/>
                 <field name="x_care_id" optional="hide"/>
             </list>
         </field>
@@ -19,6 +20,7 @@
                 <sheet>
                     <group>
                         <field name="name"/>
+                        <field name="company_id" groups="base.group_multi_company"/>
                         <field name="x_care_id" groups="base.group_no_one"/>
                     </group>
                 </sheet>

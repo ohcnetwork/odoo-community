@@ -5,11 +5,11 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
 export const formatDateTime = (dateString: string | null) => {
   if (!dateString) return "-";
-  return new Date(dateString + "Z").toLocaleString("en-IN", {
+  return new Date(
+    /[+-]\d\d:\d\d$|Z$/i.test(dateString) ? dateString : dateString + "Z",
+  ).toLocaleString(undefined, {
     month: "short",
     day: "numeric",
     year: "numeric",

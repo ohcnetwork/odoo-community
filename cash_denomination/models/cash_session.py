@@ -1,5 +1,7 @@
-from odoo import models, fields, api
-from odoo.exceptions import UserError
+import math
+
+from odoo import api, fields, models
+from odoo.exceptions import UserError, ValidationError
 
 
 class CashSession(models.Model):
@@ -7,20 +9,24 @@ class CashSession(models.Model):
     _description = "Cash Session"
     _order = "opened_at desc"
 
-    # === IDENTITY (from Care) ===
+    # === IDENTITY (from CARE) ===
     external_user_id = fields.Char(
         string="User ID",
         required=True,
         index=True,
-        help="External user identifier from Care system",
+        help="External user identifier from CARE",
     )
-    external_user_name = fields.Char(
-        string="User Name", required=True, help="Display name from Care system"
-    )
+    external_user_name = fields.Char(string="User Name", required=True, help="Display name from CARE")
 
     # === LOCATION ===
-    counter_id = fields.Many2one(
-        "bill.counter", string="Counter", required=True, index=True
+    counter_id = fields.Many2one("bill.counter", string="Counter", required=True, index=True)
+
+    company_id = fields.Many2one(related="counter_id.company_id", store=True, index=True)
+    currency_id = fields.Many2one(related="company_id.currency_id")
+    balance_revision = fields.Integer(default=0, readonly=True, copy=False)
+    _open_session_unique = models.UniqueIndex(
+        "(external_user_id, counter_id) WHERE status = 'open'",
+        "This cashier already has an open session at this counter.",
     )
 
     # === LIFECYCLE ===
@@ -34,68 +40,50 @@ class CashSession(models.Model):
         required=True,
         index=True,
     )
-    opened_at = fields.Datetime(
-        string="Opened At", default=fields.Datetime.now, required=True
-    )
+    opened_at = fields.Datetime(string="Opened At", default=fields.Datetime.now, required=True)
     closed_at = fields.Datetime(string="Closed At")
 
     # === BALANCE ===
-    opening_balance = fields.Float(string="Opening Balance", default=0.0)
-    expected_amount = fields.Float(
-        string="Expected Amount", compute="_compute_expected", store=False
-    )
+    opening_balance = fields.Monetary(string="Opening Balance", default=0.0)
+    expected_amount = fields.Monetary(string="Expected Amount", compute="_compute_expected", store=False)
 
     # === CLOSING SNAPSHOT (frozen on close) ===
-    closing_expected = fields.Float(string="Closing Expected", readonly=True)
-    closing_declared = fields.Float(string="Closing Declared", readonly=True)
-    closing_difference = fields.Float(string="Closing Difference", readonly=True)
-    closing_denominations = fields.Json(string="Closing Denominations")
+    closing_expected = fields.Monetary(string="Closing Expected", readonly=True)
+    # Legacy read fields only. A closing snapshot does not imply a physical count.
+    closing_declared = fields.Monetary(string="Closing Declared", readonly=True)
+    closing_difference = fields.Monetary(string="Closing Difference", readonly=True)
 
-    # === CLOSED BY (Care identity) ===
+    # === CLOSED BY (CARE identity) ===
     closed_by_ext_id = fields.Char(string="Closed By ID")
     closed_by_name = fields.Char(string="Closed By Name")
 
-    # === VARIANCE RESOLUTION ===
+    # === BALANCE REVIEW ===
     difference_status = fields.Selection(
         [
-            ("none", "No Variance"),
+            ("none", "No Review Requested"),
             ("open", "Open"),
-            ("recoverable", "Recoverable"),
-            ("recovered", "Recovered"),
-            ("written_off", "Written Off"),
+            ("reviewed", "Reviewed"),
         ],
-        string="Variance Status",
+        string="Review Status",
         default="none",
     )
     difference_note = fields.Text(string="Resolution Note")
 
     # === RELATIONS ===
-    payment_ids = fields.One2many(
-        "account.payment", "cash_session_id", string="Payments"
-    )
-    outgoing_transfer_ids = fields.One2many(
-        "cash.transfer", "from_session_id", string="Outgoing Transfers"
-    )
-    incoming_transfer_ids = fields.One2many(
-        "cash.transfer", "to_session_id", string="Incoming Transfers"
-    )
+    payment_ids = fields.One2many("account.payment", "cash_session_id", string="Payments")
+    outgoing_transfer_ids = fields.One2many("cash.transfer", "from_session_id", string="Outgoing Transfers")
+    incoming_transfer_ids = fields.One2many("cash.transfer", "to_session_id", string="Incoming Transfers")
 
     # === COMPUTED FIELDS ===
-    payment_count = fields.Integer(
-        string="Payment Count", compute="_compute_payment_count"
-    )
-    pending_outgoing_count = fields.Integer(
-        string="Pending Outgoing", compute="_compute_pending_counts"
-    )
-    pending_incoming_count = fields.Integer(
-        string="Pending Incoming", compute="_compute_pending_counts"
-    )
-    pending_outgoing_amount = fields.Float(
+    payment_count = fields.Integer(string="Payment Count", compute="_compute_payment_count")
+    pending_outgoing_count = fields.Integer(string="Pending Outgoing", compute="_compute_pending_counts")
+    pending_incoming_count = fields.Integer(string="Pending Incoming", compute="_compute_pending_counts")
+    pending_outgoing_amount = fields.Monetary(
         string="Pending Outgoing Amount",
         compute="_compute_pending_amounts",
         help="Total amount reserved in pending outgoing transfers",
     )
-    available_balance = fields.Float(
+    available_balance = fields.Monetary(
         string="Available Balance",
         compute="_compute_available_balance",
         help="Balance available for new transfers (expected - pending outgoing)",
@@ -104,47 +92,44 @@ class CashSession(models.Model):
     # === DISPLAY NAME ===
     display_name = fields.Char(compute="_compute_display_name", store=True)
 
-    @api.constrains("external_user_id", "counter_id", "status")
-    def _check_unique_open_session(self):
-        """Ensure only one open session per user per counter."""
-        for session in self:
-            if session.status == "open":
-                duplicate = self.search(
-                    [
-                        ("id", "!=", session.id),
-                        ("external_user_id", "=", session.external_user_id),
-                        ("counter_id", "=", session.counter_id.id),
-                        ("status", "=", "open"),
-                    ],
-                    limit=1,
-                )
-                if duplicate:
-                    raise UserError(
-                        f"User {session.external_user_name} already has an open session "
-                        f"at {session.counter_id.bill_counter}"
-                    )
+    def write(self, values):
+        # A manager may document the review, never edit the balance or the cashier.
+        if values.keys() - {"difference_status", "difference_note"} or any(
+            session.status != "closed" or session.difference_status == "none" for session in self
+        ):
+            raise ValidationError(self.env._("Only the review of a closed cash session can be changed."))
+        return super().write(values)
 
-    @api.depends("external_user_name", "counter_id", "opened_at")
+    @api.constrains("opening_balance")
+    def _check_opening_balance(self):
+        for session in self:
+            if not math.isfinite(session.opening_balance) or session.opening_balance < 0:
+                raise UserError(self.env._("Opening balance must be a non-negative amount."))
+
+    def _lock_for_balance_change(self):
+        """Write a common row so concurrent cash changes cannot use stale balances."""
+        self.check_access("write")
+        if len(self.try_lock_for_update()) != len(self):
+            raise UserError(self.env._("A cash session is busy. Try again."))
+        for session in self:
+            if session.status != "open":
+                raise UserError(self.env._("The cash session must be open."))
+            super(CashSession, session).write({"balance_revision": session.balance_revision + 1})
+        self.flush_recordset(["balance_revision"])
+
+    @api.depends("external_user_name", "counter_id.bill_counter", "opened_at")
     def _compute_display_name(self):
         for session in self:
-            counter_name = (
-                session.counter_id.bill_counter if session.counter_id else "Unknown"
-            )
-            date_str = (
-                session.opened_at.strftime("%Y-%m-%d %H:%M")
-                if session.opened_at
-                else ""
-            )
-            session.display_name = (
-                f"{session.external_user_name} @ {counter_name} ({date_str})"
-            )
+            counter_name = session.counter_id.bill_counter if session.counter_id else "Unknown"
+            date_str = session.opened_at.strftime("%Y-%m-%d %H:%M") if session.opened_at else ""
+            session.display_name = f"{session.external_user_name} @ {counter_name} ({date_str})"
 
     @api.depends("payment_ids")
     def _compute_payment_count(self):
         for session in self:
             session.payment_count = len(session.payment_ids)
 
-    @api.depends("outgoing_transfer_ids", "incoming_transfer_ids")
+    @api.depends("outgoing_transfer_ids.status", "incoming_transfer_ids.status")
     def _compute_pending_counts(self):
         for session in self:
             session.pending_outgoing_count = len(
@@ -161,21 +146,20 @@ class CashSession(models.Model):
     )
     def _compute_pending_amounts(self):
         for session in self:
-            pending_transfers = session.outgoing_transfer_ids.filtered(
-                lambda t: t.status == "pending"
-            )
+            pending_transfers = session.outgoing_transfer_ids.filtered(lambda t: t.status == "pending")
             session.pending_outgoing_amount = sum(pending_transfers.mapped("amount"))
 
     @api.depends("expected_amount", "pending_outgoing_amount")
     def _compute_available_balance(self):
         """Available balance = expected - pending outgoing (reserved funds)."""
         for session in self:
-            session.available_balance = (
-                session.expected_amount - session.pending_outgoing_amount
-            )
+            session.available_balance = session.expected_amount - session.pending_outgoing_amount
 
     @api.depends(
         "opening_balance",
+        "status",
+        "closing_expected",
+        "balance_revision",
         "payment_ids",
         "payment_ids.amount",
         "payment_ids.payment_type",
@@ -190,11 +174,14 @@ class CashSession(models.Model):
     )
     def _compute_expected(self):
         for session in self:
+            if session.status == "closed":
+                session.expected_amount = session.closing_expected
+                continue
             expected = session.opening_balance
 
             # + Cash payments received (inbound), excluding cancelled payments
             for payment in session.payment_ids:
-                if payment.journal_id.type == "cash" and payment.state != "canceled":
+                if payment.journal_id.type == "cash" and payment.state in {"paid", "reconciled"}:
                     if payment.payment_type == "inbound":
                         expected += payment.amount
                     elif payment.payment_type == "outbound":
@@ -212,112 +199,27 @@ class CashSession(models.Model):
 
             session.expected_amount = expected
 
-    @api.model
-    def find_open_session(self, external_user_id, counter_x_care_id):
-        """Find an open session for a user at a counter."""
-        counter = self.env["bill.counter"].search(
-            [("x_care_id", "=", counter_x_care_id)], limit=1
-        )
-
-        if not counter:
-            return self.browse()
-
-        return self.search(
-            [
-                ("external_user_id", "=", external_user_id),
-                ("counter_id", "=", counter.id),
-                ("status", "=", "open"),
-            ],
-            limit=1,
-        )
-
+    @api.private
     def action_close(self, closed_by_ext_id, closed_by_name):
-        """Close the session.
-
-        Close flow:
-        1. Check for pending transfers
-        2. For non-main-cash counters: if expected_amount != 0, flag as variance
-           (cash should have been transferred to main cash)
-        3. Main cash counters can close with any balance
-
-        Note: Non-zero balance at non-main-cash counters represents untransferred
-        cash (a liability) and is flagged for the accounts team to resolve.
-        """
         self.ensure_one()
+        if self.external_user_id != closed_by_ext_id:
+            raise UserError(self.env._("Only the cashier can close this session."))
+        self._lock_for_balance_change()
+        if self.pending_outgoing_count or self.pending_incoming_count:
+            raise UserError(self.env._("Resolve all pending handovers before closing the session."))
 
-        if self.status != "open":
-            raise UserError("Only open sessions can be closed")
-
-        # Check for pending outgoing transfers
-        pending_outgoing = self.outgoing_transfer_ids.filtered(
-            lambda t: t.status == "pending"
-        )
-        if pending_outgoing:
-            raise UserError(
-                f"Cannot close session with {len(pending_outgoing)} pending outgoing transfer(s). "
-                "Please wait for them to be accepted or rejected."
-            )
-
-        # Check for pending incoming transfers
-        pending_incoming = self.incoming_transfer_ids.filtered(
-            lambda t: t.status == "pending"
-        )
-        if pending_incoming:
-            raise UserError(
-                f"Cannot close session with {len(pending_incoming)} pending incoming transfer(s). "
-                "Please accept or reject them first."
-            )
-
-        # Snapshot expected amount before closing
         expected = self.expected_amount
-        is_main_cash = self.counter_id.is_main_cash
-
-        # Determine variance status
-        # For non-main-cash: flag if balance is not zero (untransferred cash)
-        # For main cash: no variance check needed (it's where cash accumulates)
-        if is_main_cash or abs(expected) < 0.01:
-            diff_status = "none"
-        else:
-            # Non-zero balance at non-main-cash counter - flag for review
-            diff_status = "open"
-
-        self.write(
+        requires_review = not self.counter_id.is_main_cash and not self.currency_id.is_zero(expected)
+        super().write(
             {
                 "status": "closed",
                 "closed_at": fields.Datetime.now(),
                 "closing_expected": expected,
-                "closing_declared": 0.0,  # No longer tracking declared amount
-                "closing_difference": -expected
-                if not is_main_cash
-                else 0.0,  # Difference from zero
                 "closed_by_ext_id": closed_by_ext_id,
                 "closed_by_name": closed_by_name,
-                "difference_status": diff_status,
+                "difference_status": "open" if requires_review else "none",
             }
         )
-
-        return True
-
-    def action_resolve_variance(self, status, note=None):
-        """Resolve variance for a closed session."""
-        self.ensure_one()
-
-        if self.status != "closed":
-            raise UserError("Only closed sessions can have variance resolved")
-
-        if self.difference_status == "none":
-            raise UserError("Session has no variance to resolve")
-
-        if status not in ("recoverable", "recovered", "written_off"):
-            raise UserError("Invalid variance status")
-
-        self.write(
-            {
-                "difference_status": status,
-                "difference_note": note,
-            }
-        )
-
         return True
 
     def action_view_outgoing_transfers(self):

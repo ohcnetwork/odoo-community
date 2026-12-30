@@ -1,30 +1,18 @@
 {
-    'name': "Care: Cash Session",
-    'summary': "Cash Session Management",
-    'description': """
-        Cash Session Management System
-        ==============================
-        Track cash sessions, transfers, and variances.
-        
-        Features:
-        - Cash session tracking (open/close)
-        - Cash transfers between sessions
-        - Variance tracking and resolution
-        - Integration with Care system
-    """,
-    'category': 'Accounting',
-    'author': 'Open Healthcare Network',
-    'license': 'LGPL-3',
-    'version': '20.0.1.0.0',
-    'depends': ['base', 'account', 'care_connector'],
-    'data': [
-        'views/cash_transfer_views.xml',
-        'views/cash_session_views.xml',
-        'views/res_company_views.xml',
-        'views/account_payment_views.xml',
-        'security/ir.access.csv',
+    "name": "CARE Cash Sessions",
+    "summary": "Manage cashier sessions, handovers and outstanding balances in CARE and Odoo",
+    "category": "Accounting",
+    "author": "Open Healthcare Network",
+    "website": "https://github.com/ohcnetwork/odoo-community",
+    "license": "LGPL-3",
+    "version": "20.0.2.0.0",
+    "depends": ["care_connector"],
+    "data": [
+        "security/ir.access.csv",
+        "views/cash_transfer_views.xml",
+        "views/cash_session_views.xml",
+        "views/res_company_views.xml",
+        "views/account_payment_views.xml",
     ],
-    'installable': True,
-    'auto_install': False,
-    'application': False,
+    "installable": True,
 }

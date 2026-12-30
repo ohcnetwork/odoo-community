@@ -1,16 +1,18 @@
 {
-    "name": "Care: Open Healthcare Network Connector",
-    "summary": "Integration with Care software to manage invoices and payments",
-    "version": "20.0.1.0.0",
+    "name": "CARE Connector",
+    "summary": "Connect CARE billing to Odoo invoices, payments and optional pharmacy inventory",
+    "version": "20.0.2.0.0",
     "category": "Healthcare",
     "author": "Open Healthcare Network",
+    "website": "https://github.com/ohcnetwork/odoo-community",
     "license": "LGPL-3",
     "installable": True,
     "depends": ["base", "stock", "contacts", "account"],
     "external_dependencies": {
-        "python": ["pydantic"],
+        "python": ["packaging", "pydantic>=2.7,<3"],
     },
     "data": [
+        "security/groups.xml",
         "views/account_move_views.xml",
         "views/account_payment_views.xml",
         "views/account_journal_views.xml",

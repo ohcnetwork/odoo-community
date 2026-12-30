@@ -1,6 +1,8 @@
-from pydantic import BaseModel
+from . import CareRequest, Identifier
 
-class BillCounterData(BaseModel):
-    x_care_id: str
-    cashier_id: str
-    counter_name: str
+
+class BillCounterData(CareRequest):
+    x_care_id: Identifier
+    cashier_id: Identifier
+    counter_name: Identifier
+    facility_external_id: Identifier

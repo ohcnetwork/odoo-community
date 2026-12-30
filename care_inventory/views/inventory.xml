@@ -1,0 +1,113 @@
+<odoo>
+    <record id="unmapped_list" model="ir.ui.view">
+        <field name="name">stock.quant.care.unmapped.list</field>
+        <field name="model">stock.quant</field>
+        <field name="arch" type="xml">
+            <list create="0" edit="0" delete="0">
+                <field name="location_id"/>
+                <field name="product_id"/>
+                <field name="lot_id"/>
+                <field name="quantity"/>
+                <field name="reserved_quantity"/>
+                <field name="available_quantity"/>
+                <button name="action_care_mapping" type="object" string="Link to CARE" class="btn-link"
+                        groups="stock.group_stock_manager"/>
+            </list>
+        </field>
+    </record>
+    <record id="store_list" model="ir.ui.view">
+        <field name="name">care.stock.location.list</field>
+        <field name="model">care.stock.location</field>
+        <field name="arch" type="xml">
+            <list editable="bottom" decoration-muted="suspended">
+                <header>
+                    <button name="action_unmapped_stock" type="object" display="always"
+                            groups="stock.group_stock_manager" string="Unmapped stock"/>
+                </header>
+                <field name="company_id" readonly="id" groups="base.group_multi_company"/>
+                <field name="location_id" readonly="id"/>
+                <field name="facility_uuid" readonly="id"/>
+                <field name="location_uuid" readonly="id"/>
+                <field name="suspended"/>
+            </list>
+        </field>
+    </record>
+    <record id="batch_list" model="ir.ui.view">
+        <field name="name">care.stock.batch.list</field>
+        <field name="model">care.stock.batch</field>
+        <field name="arch" type="xml">
+            <list decoration-muted="suspended">
+                <field name="product_id"/>
+                <field name="lot_id"/>
+                <field name="store_ids" widget="many2many_tags"/>
+                <field name="product_uuid"/>
+                <field name="company_id" groups="base.group_multi_company"/>
+                <field name="suspended"/>
+            </list>
+        </field>
+    </record>
+    <record id="batch_form" model="ir.ui.view">
+        <field name="name">care.stock.batch.form</field>
+        <field name="model">care.stock.batch</field>
+        <field name="arch" type="xml">
+            <form duplicate="0">
+                <sheet>
+                    <div class="alert alert-info" role="alert" invisible="id">
+                        Check the stock unit, lot number and expiry against the CARE product before saving.
+                        Mappings are permanent. Suspend a mapping to publish zero availability.
+                    </div>
+                    <group>
+                        <group string="Odoo inventory">
+                            <field name="company_id" readonly="id" groups="base.group_multi_company"/>
+                            <field name="product_id" readonly="id"/>
+                            <field name="lot_id" readonly="id"/>
+                            <field name="suspended"/>
+                            <field name="last_event" invisible="not last_event"/>
+                        </group>
+                        <group string="CARE dispensing">
+                            <field name="facility_uuid" readonly="id"/>
+                            <field name="product_uuid" readonly="id"/>
+                            <field name="store_ids" widget="many2many_tags" options="{'no_create': True}"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="events_list" model="ir.ui.view">
+        <field name="name">care.stock.event.list</field>
+        <field name="model">care.stock.event</field>
+        <field name="arch" type="xml">
+            <list create="0" edit="0" delete="0">
+                <field name="create_date"/>
+                <field name="store_id"/>
+                <field name="batch_id"/>
+                <field name="quantity"/>
+                <field name="event_id"/>
+                <field name="dispense_uuid" optional="hide"/>
+                <field name="move_id"/>
+            </list>
+        </field>
+    </record>
+    <record id="action_locations" model="ir.actions.act_window">
+        <field name="name">Dispensing locations</field>
+        <field name="res_model">care.stock.location</field>
+        <field name="view_mode">list</field>
+        <field name="help" type="html"><p class="o_view_nocontent_smiling_face">Link an internal stock location to a CARE location</p>
+            <p>Enter the facility and location UUIDs from CARE. Only stock on this exact shelf will be available.</p></field>
+    </record>
+    <record id="action_batches" model="ir.actions.act_window">
+        <field name="name">Products and lots</field>
+        <field name="res_model">care.stock.batch</field>
+        <field name="view_mode">list,form</field>
+    </record>
+    <record id="action_events" model="ir.actions.act_window">
+        <field name="name">Dispensing history</field>
+        <field name="res_model">care.stock.event</field>
+        <field name="view_mode">list,form</field>
+    </record>
+    <menuitem id="care_menu" name="CARE Pharmacy" groups="stock.group_stock_user" web_icon="care_inventory,static/description/icon.png"/>
+    <menuitem id="care_locations" parent="care_menu" action="action_locations" sequence="10"/>
+    <menuitem id="care_batches" parent="care_menu" action="action_batches" sequence="20"/>
+    <menuitem id="care_events" parent="care_menu" action="action_events" sequence="30"/>
+</odoo>

@@ -1,104 +1,79 @@
-# Running Care on Odoo 20 Community
+# Installation and configuration
 
-These add-ons run on Odoo 20 Community, without an Enterprise subscription. What came from Enterprise is replaced by
-the add-ons below. `payroll` and `payroll_account` are the [OCA payroll](https://github.com/OCA/payroll) add-ons
-(LGPL-3), ported here because OCA has no Odoo 20 version yet.
+## Choose the deployment
 
-## Start an instance
+Use Odoo Community 20 on a server where you can install Python add-ons, and CARE with its worker and scheduler. Configure one CARE deployment for one Odoo database and one service user's primary company. That company can have multiple mapped CARE facilities. Use separate configurations for independent legal entities. Never enable deployment-wide HR or billing sync across unrelated facilities.
 
-```bash
-export CARE_ODOO_PASSWORD=...     # what Care signs in with
-export ODOO_ADMIN_PASSWORD=...    # the Odoo admin
+### Local trial
+
+The Compose configuration binds Odoo to loopback on port 8069. Use fresh test credentials, a new database and fictional data. The admin and integration passwords are applied on account creation. Subsequent password changes belong in Odoo and the CARE secret store.
+
+```sh
+export ODOO_ADMIN_PASSWORD="$(openssl rand -hex 24)"
+export CARE_ODOO_PASSWORD="$(openssl rand -hex 24)"
+export ODOO_DB_PASSWORD="$(openssl rand -hex 24)"
 docker compose up -d --build
+docker compose logs -f odoo-setup
 ```
 
-`odoo-setup` creates the database for an Indian company, installs every add-on, sets the passwords, adds the journals
-and payment methods Care pays into (cash, bank, card, debit card, UPI and Care of Account), and stops. Odoo then
-starts on port 8069. The same command updates an existing instance. Data is kept in the volumes `odoo-db` and
-`odoo-data`; `docker compose down -v` deletes them.
+| Compose variable | Default | Effect |
+| --- | --- | --- |
+| ODOO_COUNTRY | Unset | ISO two-letter country for a new company. Set `IN` before the first start to install India support |
+| ODOO_COMPANY, ODOO_URL | Unset | Company name and public URL for generated links |
+| ODOO_DB, ODOO_PORT | odoo, 8069 | PostgreSQL database and local HTTP port |
+| CARE_ODOO_USERNAME | care-integration | Dedicated internal service login |
+| ODOO_BILLING | false | Billing permissions, discount groups and demo journal mappings |
+| ODOO_CASH_SESSIONS | false | Cash sessions. Requires billing |
+| ODOO_HR | false | Employee and roster modules and HR permission |
 
-Optional: `ODOO_URL` (the address staff open, such as `https://odoo.example.org`; links in emails use it),
-`ODOO_COMPANY` (the hospital's name, shown on screens and printed bills),
-`ODOO_PORT`, `ODOO_DB` (default `odoo`), `CARE_ODOO_USERNAME` (default `care-integration`), `ODOO_DB_PASSWORD`, and
-`ODOO_MODULES`, a comma-separated list that replaces the full one. Put HTTPS in front of it before real use.
+Set optional features before startup. Use lowercase `true` to enable one. An existing installation retains its modules when a flag is turned off. The bootstrap updates the dedicated account's assigned groups. It refuses to adopt an unrelated login. A restart does not migrate a legacy installation or change its fiscal country. Keep the database password stable across restarts. Preserve both named volumes and test restoration.
 
-Then add the [care_odoo_community](../care_plugin) plugin to Care. Its README has the entry for `plug_config.py` and every
-setting. It needs these from here:
+### Managed installation
 
-```bash
-CARE_ODOO_HOST=localhost
-CARE_ODOO_PORT=8069
-CARE_ODOO_PROTOCOL=http
-CARE_ODOO_DATABASE=odoo
-CARE_ODOO_USERNAME=care-integration
-CARE_ODOO_PASSWORD=...
+1. Put the selected Odoo add-on directories on the add-ons path and install `packaging>=23` and `pydantic>=2.7,<3` in the same Python environment as Odoo. Restart Odoo and update the Apps list. Install **CARE Pharmacy Inventory**. Its dependencies include Purchase, Inventory, Expiration Dates and CARE Connector.
+2. Select the fiscal localization and company currency. Enable lots and expiry tracking as appropriate. Restrict database selection and network access. Use a trusted reverse proxy with TLS and disable request-body, authorization-header and query-string logging.
+3. Create a dedicated internal user with one company, **CARE integration** and Inventory user rights. Use a read/write API key where supported. Grant additional permissions only for the [features you enable](../care_connector/README.rst). Do not use the administrator account.
+4. Install the [CARE server plugin](../care_plugin/README.md). Apply its migrations before enabling sync. Run the [inventory acceptance check](inventory-care.md) against an empty dispensing store.
+5. Enable and test optional features separately. Monitor both queues and retain the CARE movement history, Odoo journal entries and corresponding backup sets.
+
+## India
+
+Install `care_l10n_in` for an Indian company with `l10n_in`. Confirm the company's GST registration, fiscal position, currency, tax inclusion and rounding with its accountant. The extension uses existing domestic Odoo sales taxes. Send a GST or IGST rate, or an equal CGST and SGST pair. It rejects inconsistent components. If unqualified zero GST always means one classification, configure the company's CARE zero GST sales tax. Mixed exemptions need explicit classification before import.
+
+Keep HSN/SAC and PAN in Odoo unless a trusted import explicitly supplies the typed `hsn` and `pan` fields. The standard CARE plug does not repurpose an arbitrary product identifier or patient demographic field. Assign UPI to one bank method per direction if the CARE deployment supplies the `upi` method. The stock CARE version used for this audit does not expose UPI as a native payment method. No payment gateway, statutory filing, e-invoicing or tax compliance certification is included.
+
+## Optional workflows
+
+- For cash, configure counters in Odoo using both CARE facility and location UUIDs. Link the cashier's existing Odoo account by CARE user UUID. Grant the CARE user payment write and relevant location permissions. Install the [cash frontend](../cash_screens/README.md). Drain pending payments before closing a counter.
+- For staffing, install `care_hr` and `care_hr_roster` before enabling CARE staff sync. Odoo administrators control invitations, credentials and group membership. An employee link never grants Odoo sign-in. The nightly task counts patients by department using CARE local time. The optional development, lifecycle and payroll modules have their own data and permissions and are outside the release bundle.
+- For billing, configure the [accounting mappings](../care_connector/README.rst), test a round trip and confirm currency and invoice totals. Issue a sample invoice, collect payment, retry it, and verify the Odoo ledger and cash counter. Test a separate refund and cancellation. Keep a daily exception review.
+
+## Checks
+
+```sh
+python scripts/package_addons.py
+odoo -d care_addon_test -i care_inventory,care_l10n_in,cash_denomination,account_discounts \
+  --test-tags /care_connector,/care_inventory,/care_l10n_in,/cash_denomination,/account_discounts --stop-after-init
 ```
 
-Cashiers need the [cash screens](../cash_screens) as well, to open a session before they take cash.
+Run this against a disposable Odoo database with these add-ons on its path. Run the paired Django tests from CARE and the live purchase-to-return test in [the stock guide](inventory-care.md). Repeat upgrades on a staging copy with production-like access rules.
 
-Send what Care already has:
+### Optional live billing test
 
-```bash
-python manage.py sync_to_odoo all
+This test creates and cancels real accounting documents in a disposable local database. Use fictional records, a generic chart of accounts, and isolated service credentials. Keep `CARE_ODOO_USERNAME` and `CARE_ODOO_PASSWORD` identical in both environments. Leave cash sessions, HR and inventory sync disabled. From the add-ons checkout, with Odoo configured to find these modules, run
+
+```sh
+odoo -d carebilling -i care_inventory --stop-after-init
+ODOO_BILLING=true odoo shell -d carebilling --no-http < docker/setup.py
+odoo -d carebilling --db-filter='^carebilling$' --http-interface=127.0.0.1
 ```
 
-The Celery worker is only needed for later changes: this command sends everything itself, at about one record a second.
-Payments sync only when they name a billing counter (location), and cash only while that cashier has an open cash session.
-So load Care's own test fixtures before you switch the plugin on.
+From the CARE environment run
 
-Don't reuse a Care username for the Odoo admin or integration user: Care finds Odoo users by username.
-
-## Add-ons
-
-This repository holds what a hospital needs for the finance and staff objective elements (OEs) of the NABH HIS
-standards, on the Advanced level.
-
-| Area | Add-on | What it does | NABH OEs |
-| --- | --- | --- | --- |
-| Care connection | `care_connector` | Receives patients, suppliers, products, invoices and payments from Care | All below |
-| Invoices | `account_discounts` | Keeps Care's discounts on invoices | FPM.3.d |
-| Payments | `cash_denomination` | Cash sessions and handovers, which Care's cash payments need | FPM.3.e |
-| Goods received | `grn_number_in_vendor_bill` | Goods receipt number on supplier bills | FPM.1.e, FPM.2.a |
-| Insurance | `care_insurance` | Claims on invoices, with approval, rejection and settlement | FPM.4.d, FPM.4.h |
-| Supplier bills | `care_vendor_payments` | Bill rules, approval, scheduled payments, supplier notices, dues by age | FPM.2.a to FPM.2.g |
-| Staff | `care_hr` | Employees and departments from Care, staff file with expiry reminders | HRM.1.a, HRM.1.b |
-| Duty roster | `care_hr_roster` | Duty rules, rosters, swaps, staffing needs and forecast, attendance | HRM.1.c to HRM.1.g |
-| Appraisal and training | `care_hr_development` | Appraisal ratings, training calendar, attendance and feedback | HRM.1.h, HRM.3.b, HRM.3.c |
-| Payroll | `care_payroll` | Indian payroll and payslips, on OCA `payroll` and `payroll_account` | HRM.1.i |
-| Hiring to exit | `care_hr_lifecycle` | Requisitions, recruitment, induction and exit checklists | HRM.2.a, HRM.2.b, HRM.3.a |
-| Look | `care_theme` | Care's colours and font, a home screen with app icons, and Care's sign-in page | |
-
-`care_theme` only changes the look, so it can be uninstalled at any time. It hides the passkey button on the sign-in page.
-The home screen's groups and icons are in `care_theme/static/src/home/apps.js`; an app that is not listed there appears
-under More.
-
-Setup turns off Odoo's "Don't have an account?" sign-up, because Care or the admin adds every user.
-
-Don't install these next to the Enterprise add-ons they replace: Payroll, Planning and Appraisals.
-
-## Set up after installing
-
-1. **Vendor bills**: choose a GRN sequence on each bill before posting, or map store locations to sequences with
-   `CARE_ODOO_GRN_SEQUENCE_MAP` in Care. The bill rules only warn at first, except for duplicates. Set them to block when
-   you are ready.
-2. **Payroll**: Settings > Payroll holds the PF, ESI, professional tax and TDS settings. The defaults follow the rules
-   known in December 2026, such as the PF wage ceiling of ₹25,000. **Have your accountant confirm every rate before the
-   first payroll.** Extra hours are paid once the attendance is approved.
-3. **Supplier payments**: Settings > Invoicing > Supplier Payments chooses how suppliers are paid. Paying by hand, or with a
-   file for the bank, needs no account. RazorpayX needs its keys, the account number and a webhook to
-   `https://<odoo>/api/care/payout/razorpayx/<company id>`. The `test` gateway pays nobody and is meant for trials.
-   Try RazorpayX in its test mode first: the add-on is tested against simulated answers only.
-4. **Insurance claims**: in Settings > Invoicing, set the insurance tag to the ID of the Care account tag for insured
-   patients, and set the same ID as `CARE_INSURANCE_TAG_ID` in Care. Invoices of tagged accounts can then be claimed. Add
-   each insurer with a receivable account. A claim covers only invoices with no payment yet.
-5. **Roster**: add shift types, duty rules and staffing needs, then generate a roster.
-6. **Email and SMS**: payslips, rosters and notices need an outgoing mail server. SMS uses Odoo's own SMS service.
-7. **Staff access**: open an employee and choose *Give Odoo Access* for staff who should see their own shifts, leave,
-   payslips and appraisal in Odoo. Community has no fee per user.
-
-## Tests
-
-```bash
-docker compose run --rm --no-deps -v "$PWD:/mnt/care-addons:ro" odoo-setup \
-  odoo -d test -i care_vendor_payments --test-tags /care_vendor_payments --stop-after-init
+```sh
+export CARE_ODOO_HOST=127.0.0.1 CARE_ODOO_PROTOCOL=http CARE_ODOO_PORT=8069
+export CARE_ODOO_DATABASE=carebilling CARE_ODOO_BILLING_E2E=1
+python manage.py test care_odoo_community.tests.test_invoice.LiveBillingTests
 ```
+
+The tests issue an invoice, register a bank payment and replay both requests. A separate case cancels a patient advance and an unpaid invoice and verifies both Odoo references. Fully reconciled payments require an accountant to resolve them in Odoo before a cancellation can succeed. A rejected cancellation remains pending in CARE and blocks later documents for the same account.

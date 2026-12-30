@@ -4,6 +4,16 @@ set -euo pipefail
 [[ "$ODOO_DB" =~ ^[a-zA-Z0-9_]+$ ]] || { echo "Invalid database name" >&2; exit 1; }
 [[ -z "${ODOO_COUNTRY:-}" || "$ODOO_COUNTRY" =~ ^[A-Z]{2}$ ]] || { echo "Use an ISO country code" >&2; exit 1; }
 
+# Accept the same spellings as the CARE plugin, including paired mode.
+for feature in ODOO_BILLING ODOO_HR ODOO_CASH_SESSIONS ODOO_WHOLE_UNIT_ROUNDING; do
+    value=${!feature:-false}
+    case "${value,,}" in
+        true|1) export "$feature=true" ;;
+        false|0) export "$feature=false" ;;
+        *) echo "Use true or false for $feature" >&2; exit 1 ;;
+    esac
+done
+
 modules=care_inventory
 if [[ "${ODOO_COUNTRY:-}" == IN ]]; then modules+=,care_l10n_in; fi
 if [[ "${ODOO_BILLING:-false}" == true ]]; then modules+=,account_discounts; fi

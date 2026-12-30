@@ -1,4 +1,14 @@
-# Cutover from the reference installation
+# Upgrade and cutover
+
+## Upgrade the standard plugin from 0.2.0 to 0.3.0
+
+1. Take coordinated backups and pause writes, workers and Beat. Check old billing and stock queues. Pay particular attention to partial, queued or failed CARE payment outcomes. Reconcile any earlier exports of those payments with accounting. The new queue accepts only complete payments.
+2. Upgrade **care_connector** and **care_inventory** in Odoo first. Set **Settings → CARE → CARE web address** per company. Verify the service account permissions, journals, currency and [invoice rounding](community.md#rounding). The new endpoints accept existing document fingerprints. Older workers can finish queued requests without link fields.
+3. Install the 0.3.0 CARE wheel on the API, worker and scheduler. Apply migrations through `0003_catalogentry`. Existing individual flags remain valid. Set `CARE_ODOO_CATALOG_SYNC=true` to include services and categories in `sync_to_odoo all`, or enable paired mode to include catalog, billing and stock. Check explicit feature overrides on all processes.
+4. Reconcile the service catalog and use [link repair](community.md#existing-invoices-and-payments) for earlier acknowledged documents in each facility. Verify older, posted and cancelled records. Financial history import is separate and optional. Run `python manage.py check_odoo_sync` and the paired acceptance checks before reopening writes. Verify that the queues drain.
+5. If a rollback is required, stop all writers, preserve unsent events and reconcile changes since the backup. Restore both applications, their databases and the Odoo filestore together. Keep the old worker offline until the matching versions are restored.
+
+## Cutover from the reference installation
 
 This release changes data ownership, authentication and financial identity. A clean installation is the recommended starting point. No automatic legacy database conversion is included.
 

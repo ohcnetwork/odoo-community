@@ -73,3 +73,28 @@ class BillingEvent(models.Model):
         indexes = [
             models.Index(fields=["account_id", "id"], condition=models.Q(sent_at=None), name="care_odoo_billing")
         ]
+
+
+class CatalogEntry(models.Model):
+    """One durable delivery request per CARE service or category, retaining its last Odoo acknowledgement."""
+
+    class Kind(models.TextChoices):
+        SERVICE = "service"
+        CATEGORY = "category"
+
+    kind = models.CharField(max_length=8, choices=Kind)
+    source_id = models.UUIDField()
+    revision = models.PositiveIntegerField(default=1)
+    sent_at = models.DateTimeField(null=True)
+    failed_at = models.DateTimeField(null=True)
+    odoo_id = models.PositiveBigIntegerField(null=True)
+    # A hard delete can outlive the source. Keep the label only until Odoo acknowledges retirement.
+    retired_title = models.CharField(max_length=255, default="")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["kind", "source_id"], name="care_odoo_catalog_source"),
+        ]
+        indexes = [
+            models.Index(fields=["failed_at", "id"], condition=models.Q(sent_at=None), name="care_odoo_catalog_pending")
+        ]

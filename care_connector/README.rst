@@ -3,7 +3,7 @@ CARE connector for Odoo Community 20
 
 Install ``packaging>=23`` and ``pydantic>=2.7,<3`` in Odoo's Python
 environment. Install the ``care_odoo_community`` plugin in CARE.
-This add-on provides the service identity and customer billing API
+This add-on provides the service identity, catalog and customer billing API
 used by other CARE add-ons. Keep purchasing, receiving, vendor bills,
 delivery and inventory adjustments in Odoo. Install ``care_inventory``
 for dispensing. Billing is optional and does not move stock.
@@ -27,10 +27,35 @@ user's CARE user ID under Access Rights for cashier or employee attribution.
 
 Grant additional groups only for enabled features.
 
+* Catalog sync requires ``product.group_product_manager``.
 * Inventory requires ``stock.group_stock_user``.
 * Billing requires ``account.group_account_invoice``,
   ``product.group_product_manager`` and ``base.group_partner_manager``.
 * Staff synchronization requires ``hr.group_hr_user`` and ``care_hr``.
+
+Open records in CARE
+--------------------
+
+Under Settings → CARE, enter the staff-facing CARE web address for this
+company, for example ``https://care.example.org``. Use the web application
+root, without API paths, credentials, query strings or fragments. Local
+development also supports HTTP on loopback. Staff use their own CARE
+sessions and permissions.
+
+* Open an invoice, credit note or payment and choose **Open in CARE**.
+  **View billing account** opens the account for the same facility.
+  Use the CARE invoice number, payment reference or CARE ID to search.
+  You can show the CARE link column in the invoice and payment lists.
+* Patient contacts open their CARE profile. The catalog sync links
+  service products and categories to the corresponding facility settings.
+* The pharmacy add-on links stock moves and dispensing history to CARE.
+
+The server builds links from the company's current address and source
+identifiers. Updating the address updates existing links. The connector
+accepts no target URL in a billing request. Missing information hides the
+link. Run ``python manage.py sync_odoo_history links --facility UUID`` in CARE
+to preview earlier acknowledged invoices and payments. Add ``--apply`` to
+fill missing references. The command never issues or cancels a document.
 
 Configure billing
 -----------------
@@ -57,6 +82,11 @@ Configure billing
 API behavior
 ------------
 
+An authenticated GET to ``/api/care/status`` returns the service company's
+configuration, enabled capabilities and mapped batch count. Run
+``python manage.py check_odoo_sync`` on the CARE server to combine this
+with queue and stock freshness checks.
+
 POST JSON to these paths using the paired CARE plug. Requests use stable
 CARE IDs and YYYY-MM-DD dates. A successful response contains ``success``
 and the named object with an integer Odoo ``id``. The service never returns
@@ -72,6 +102,7 @@ Path                                  Operation
 ``/api/account/move/return``          Cancel an unpaid customer document
 ``/api/account/move/payment``         Register a payment or patient advance
 ``/api/account/move/payment/cancel``  Cancel an eligible patient payment
+``/api/care/billing/link``            Fill missing CARE document references
 ====================================  ==========================================
 
 Invoices must match the CARE total at Odoo currency precision. An explicit

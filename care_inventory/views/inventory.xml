@@ -29,6 +29,7 @@
                 <field name="facility_uuid" readonly="id"/>
                 <field name="location_uuid" readonly="id"/>
                 <field name="suspended"/>
+                <field name="care_url" widget="url" text="Open in CARE" invisible="not care_url or not id"/>
             </list>
         </field>
     </record>
@@ -43,6 +44,7 @@
                 <field name="product_uuid"/>
                 <field name="company_id" groups="base.group_multi_company"/>
                 <field name="suspended"/>
+                <field name="care_url" widget="url" text="Open in CARE" invisible="not care_url"/>
             </list>
         </field>
     </record>
@@ -67,6 +69,7 @@
                         <group string="CARE dispensing">
                             <field name="facility_uuid" readonly="id"/>
                             <field name="product_uuid" readonly="id"/>
+                            <field name="care_url" widget="url" text="Open in CARE" invisible="not care_url or not id"/>
                             <field name="store_ids" widget="many2many_tags" options="{'no_create': True}"/>
                         </group>
                     </group>
@@ -85,8 +88,60 @@
                 <field name="quantity"/>
                 <field name="event_id"/>
                 <field name="dispense_uuid" optional="hide"/>
+                <field name="return_order_uuid" optional="hide"/>
                 <field name="move_id"/>
+                <field name="care_url" widget="url" text="Open in CARE" invisible="not care_url"/>
             </list>
+        </field>
+    </record>
+    <record id="events_form" model="ir.ui.view">
+        <field name="name">care.stock.event.form</field>
+        <field name="model">care.stock.event</field>
+        <field name="arch" type="xml">
+            <form create="0" edit="0" delete="0" duplicate="0">
+                <sheet>
+                    <group>
+                        <group string="Odoo movement">
+                            <field name="create_date"/>
+                            <field name="company_id" groups="base.group_multi_company"/>
+                            <field name="store_id"/>
+                            <field name="batch_id"/>
+                            <field name="quantity"/>
+                            <field name="move_id"/>
+                        </group>
+                        <group string="CARE dispensing">
+                            <field name="event_id"/>
+                            <field name="dispense_uuid"/>
+                            <field name="return_order_uuid" invisible="not return_order_uuid"/>
+                            <field name="care_url" widget="url" text="Open in CARE" invisible="not care_url"/>
+                            <field name="care_dispense_url" widget="url" text="View dispense in CARE"
+                                   invisible="not return_order_uuid or not care_dispense_url"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="stock_move_form" model="ir.ui.view">
+        <field name="name">stock.move.care.form</field>
+        <field name="model">stock.move</field>
+        <field name="inherit_id" ref="stock.view_move_form"/>
+        <field name="arch" type="xml">
+            <field name="reference" position="after">
+                <field name="care_url" groups="stock.group_stock_user" widget="url"
+                       text="Open in CARE" invisible="not care_url"/>
+            </field>
+        </field>
+    </record>
+    <record id="stock_move_list" model="ir.ui.view">
+        <field name="name">stock.move.care.list</field>
+        <field name="model">stock.move</field>
+        <field name="inherit_id" ref="stock.view_move_tree"/>
+        <field name="arch" type="xml">
+            <field name="reference" position="after">
+                <field name="care_url" groups="stock.group_stock_user" widget="url"
+                       text="Open in CARE" invisible="not care_url" optional="hide"/>
+            </field>
         </field>
     </record>
     <record id="action_locations" model="ir.actions.act_window">

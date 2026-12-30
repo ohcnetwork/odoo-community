@@ -2,10 +2,11 @@ from odoo import fields, models
 
 
 class AccountPayment(models.Model):
-    _inherit = "account.payment"
+    _name = "account.payment"
+    _inherit = ["account.payment", "care.billing.link"]
+    _care_route = "payments"
 
     x_care_id = fields.Char(string="CARE payment ID", copy=False, readonly=True)
-    care_payload_hash = fields.Char(copy=False, readonly=True)
     location = fields.Many2one(
         "bill.counter", string="CARE counter", copy=False, readonly=True, check_company=True
     )

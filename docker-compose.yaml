@@ -27,7 +27,9 @@ services:
       CARE_ODOO_USERNAME: ${CARE_ODOO_USERNAME:-care-integration}
       CARE_ODOO_PASSWORD: ${CARE_ODOO_PASSWORD:?Set the password Care signs in to Odoo with}
       ODOO_COUNTRY: ${ODOO_COUNTRY:-}
-      ODOO_BILLING: ${ODOO_BILLING:-false}
+      CARE_BASE_URL: ${CARE_BASE_URL:-}
+      ODOO_BILLING: ${ODOO_BILLING:-${CARE_ODOO_PAIRED:-false}}
+      ODOO_WHOLE_UNIT_ROUNDING: ${ODOO_WHOLE_UNIT_ROUNDING:-false}
       ODOO_CASH_SESSIONS: ${ODOO_CASH_SESSIONS:-false}
       ODOO_HR: ${ODOO_HR:-false}
       ODOO_URL: ${ODOO_URL:-}

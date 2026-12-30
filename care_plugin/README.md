@@ -10,7 +10,7 @@ Build the wheel from a reviewed checkout, place it in the CARE build context and
 [
   {
     "name": "care_odoo_community",
-    "package_name": "/opt/plugins/care_odoo_community-0.2.0-py3-none-any.whl",
+    "package_name": "/opt/plugins/care_odoo_community-0.3.0-py3-none-any.whl",
     "version": ""
   }
 ]
@@ -23,20 +23,30 @@ Run the normal CARE plug installation step, then `python manage.py migrate` and 
 | `CARE_ODOO_HOST`, `CARE_ODOO_DATABASE` | Required hostname without scheme, port or path, and Odoo database |
 | `CARE_ODOO_USERNAME`, `CARE_ODOO_PASSWORD` | Required dedicated login and API key or service password |
 | `CARE_ODOO_PROTOCOL`, `CARE_ODOO_PORT` | HTTPS and standard port by default. Reserve HTTP for local tests |
+| `CARE_ODOO_PAIRED` | Enable service catalog, billing and inventory together. Each individual flag can override this default |
+| `CARE_ODOO_CATALOG_SYNC` | Send service and category changes and retire withdrawn services |
 | `CARE_ODOO_INVENTORY_SYNC` | Import mapped stock and send dispenses, returns and cancellations |
 | `CARE_ODOO_STOCK_MAX_AGE_SECONDS` | Maximum snapshot age before blocking dispensing, default 300 seconds |
-| `CARE_ODOO_BILLING_SYNC` | Send new issued invoices, patient payments, refunds and cancellations |
+| `CARE_ODOO_BILLING_SYNC` | Send new issued invoices, completed patient payments, refunds and cancellations |
 | `CARE_PATIENT_OFFICIAL_IDENTIFIER` | Optional CARE identifier configuration UUID to supply a patient reference on bills |
 | `CARE_ODOO_CASH_SESSIONS` | Require cash sessions for cash payments. Enable with billing and the cash module |
 | `CARE_ODOO_HR_SYNC` | Send staff and department changes and schedule aggregate workload updates |
 
-All four feature flags default to `false`. Set them explicitly to `true` after configuration. Run CARE Celery workers and one Beat scheduler. Changing environment variables requires restarting all three processes.
+All features start disabled. After [configuring both sides](../docs/community.md#run-care-and-odoo-together), set `CARE_ODOO_PAIRED=true` or select individual features. For example, set `CARE_ODOO_INVENTORY_SYNC=false` to postpone pharmacy cutover while syncing the catalog and billing. Cash sessions and HR always require explicit opt-in. Run CARE Celery workers and one Beat scheduler. Changing environment variables requires restarting all three processes.
+
+## Verify the connection
+
+Set **Settings → CARE → CARE web address** for the company in Odoo. Enter the root of the CARE web application. Odoo builds the links locally from the facility and record identifiers. Each staff member needs their own CARE permissions.
+
+Run `python manage.py check_odoo_sync` after initial stock setup. For monitoring, use `python manage.py check_odoo_sync --json`. Check the exit code. Review service permissions, journals, accounting precision, final invoice rounding, enabled features, stock age and unsent events. Monitor pending counts even on success. This command does not contact patients or create documents.
 
 ## Operations
 
 Follow the [dispensing store guide](../docs/inventory-care.md) before enabling stock sync. Start with an empty CARE dispensing store. Configure Odoo lots and units and run `python manage.py sync_odoo_inventory`. Purchases, receiving, warehouse transfers and vendor bills stay in Odoo.
 
-For [billing](../care_connector/README.rst), configure journals, payment methods, taxes and currency first. Invoices carry the patient name and UUID, optional reference, charge descriptions, prices, discounts and taxes. When CARE omits an issue date, the plugin uses the local date of issuance. Restrict access to both databases, backups and worker logs. Acknowledged billing events retain the document identifiers and discard their queued payload. No historical documents are exported automatically.
+To seed existing CARE charge item definitions and their categories, preview `python manage.py sync_to_odoo categories --dry-run` and `python manage.py sync_to_odoo products --dry-run`. Run both commands in that order without `--dry-run` after review. Each active definition needs one base price. Conditional taxes remain pending for review. The worker retries unsent changes every minute. You can inspect `CatalogEntry` by kind, source UUID, revision, sent time, failure time and Odoo ID. Use the same imports to reconcile after bulk edits outside the normal save path.
+
+For [billing](../care_connector/README.rst), configure journals, payment methods, taxes and currency first. Invoices carry the patient name and UUID, optional reference, charge descriptions, prices, discounts and taxes. When CARE omits an issue date, the plugin uses the local date of issuance. Restrict access to both databases, backups and worker logs. Acknowledged billing events retain the document identifiers and discard their queued payload. No bulk history import runs on startup. Edit a posted payment by cancelling and reissuing it in CARE. Only active, complete patient payments and refunds enter the posting queue. The CARE "Credit Account" method needs a local accounting policy and has no automatic journal mapping. See [history and earlier links](../docs/community.md#existing-invoices-and-payments) for a controlled cutover.
 
 The billing worker processes queued documents in order for each account. It retries every minute. Run `python manage.py sync_odoo_billing` to attempt up to 100 events immediately. Unsent events cause the command to exit with an error. Check the oldest pending event for each affected account. For example, in the Django shell use
 

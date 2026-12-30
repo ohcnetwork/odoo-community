@@ -23,6 +23,8 @@ class BillCounterData(BaseModel):
 
 
 class AccountMovePaymentApiRequest(BaseModel):
+    facility_id: str
+    account_id: str
     x_care_id: str
     journal_x_care_id: str | None
     amount: Decimal

@@ -16,7 +16,9 @@ DEFAULTS = {
     "CARE_ODOO_USERNAME": "",
     "CARE_ODOO_PASSWORD": "",
     "CARE_PATIENT_OFFICIAL_IDENTIFIER": "",
+    "CARE_ODOO_PAIRED": False,
     "CARE_ODOO_BILLING_SYNC": False,
+    "CARE_ODOO_CATALOG_SYNC": False,
     "CARE_ODOO_HR_SYNC": False,
     "CARE_ODOO_CASH_SESSIONS": False,
     "CARE_ODOO_INVENTORY_SYNC": False,
@@ -34,6 +36,8 @@ class PluginSettings:
             raise AttributeError(name)
         config = getattr(settings, "PLUGIN_CONFIGS", {}).get(PLUGIN_NAME, {})
         default = DEFAULTS[name]
+        if name in {"CARE_ODOO_INVENTORY_SYNC", "CARE_ODOO_BILLING_SYNC", "CARE_ODOO_CATALOG_SYNC"}:
+            default = self.CARE_ODOO_PAIRED
         value = config.get(name, os.getenv(name, default))
         if isinstance(default, bool):
             flag = str(value).lower()
@@ -56,6 +60,9 @@ class PluginSettings:
             raise ImproperlyConfigured("Use https for CARE_ODOO_PROTOCOL or http for local development")
         if self.CARE_ODOO_PORT and not (self.CARE_ODOO_PORT.isdecimal() and 1 <= int(self.CARE_ODOO_PORT) <= 65535):
             raise ImproperlyConfigured("Invalid CARE_ODOO_PORT")
+        for name, default in DEFAULTS.items():
+            if isinstance(default, bool):
+                getattr(self, name)
         if self.CARE_ODOO_CASH_SESSIONS and not self.CARE_ODOO_BILLING_SYNC:
             raise ImproperlyConfigured("CARE_ODOO_CASH_SESSIONS requires CARE_ODOO_BILLING_SYNC")
         if self.CARE_ODOO_INVENTORY_SYNC:

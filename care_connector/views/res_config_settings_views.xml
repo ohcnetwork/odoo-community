@@ -7,6 +7,12 @@
         <field name="arch" type="xml">
             <xpath expr="//form" position="inside">
                 <app string="CARE" name="care_connector">
+                    <block title="Connection" name="care_connection_settings_block">
+                        <setting string="CARE web address" company_dependent="1"
+                                 help="Use the staff web app address for links on CARE records. Each user signs in to CARE with their own permissions.">
+                            <field name="care_base_url" widget="url" class="w-100" placeholder="https://care.example.org"/>
+                        </setting>
+                    </block>
                     <block title="Invoices" name="care_invoice_settings_block">
                         <setting string="Invoice rounding" company_dependent="1"
                                  help="Apply this rounding method to customer invoices imported from CARE.">

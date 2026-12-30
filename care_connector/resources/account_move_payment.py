@@ -1,5 +1,11 @@
 from ..authentication.authenticate_user import CareError
-from .common import by_care_id, document_identity
+from .common import (
+    by_care_id,
+    check_billing_context,
+    document_identity,
+    document_link_values,
+    enrich_document,
+)
 from .res_partner import PartnerUtility
 
 
@@ -73,9 +79,17 @@ class InvoicePaymentUtility:
     @classmethod
     def get_or_create_invoice_payment(cls, env, data):
         payment, fingerprint = document_identity(env, "account.payment", data)
+        links = document_link_values(data)
+        if (
+            data.facility_id
+            and data.counter_data
+            and str(data.facility_id) != data.counter_data.facility_external_id
+        ):
+            raise CareError("The payment counter belongs to a different facility")
         if payment:
             if payment.state not in {"paid", "reconciled"}:
                 raise CareError("The linked payment is no longer active")
+            enrich_document(payment, data.partner_data.x_care_id, links)
             return payment
         if data.partner_data.partner_type != "person":
             raise CareError("A patient is required for a CARE payment")
@@ -85,6 +99,7 @@ class InvoicePaymentUtility:
         metadata = {
             "x_care_id": data.x_care_id,
             "care_payload_hash": fingerprint,
+            **links,
             "bank_reference": data.bank_reference,
             **cls._counter_values(env, data.counter_data, journal),
         }
@@ -108,6 +123,7 @@ class InvoicePaymentUtility:
                 or invoice.partner_id.x_care_id != data.partner_data.x_care_id
             ):
                 raise CareError("No matching posted invoice for this patient and payment direction")
+            check_billing_context(invoice, links)
             if not invoice.try_lock_for_update():
                 raise CareError("Another transaction is changing this invoice. Retry later.")
             # Odoo can register manual payments without creating a journal entry.

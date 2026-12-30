@@ -3,7 +3,7 @@ from typing import Literal
 from pydantic import Field
 
 from . import CareRequest, Identifier
-from .product_category import CategoryData
+from .product_category import CatalogData, CategoryData
 
 
 class TaxData(CareRequest):
@@ -12,7 +12,7 @@ class TaxData(CareRequest):
     tax_percentage: float = Field(ge=0)
 
 
-class ProductData(CareRequest):
+class ProductData(CatalogData):
     product_name: Identifier
     x_care_id: Identifier
     mrp: float = 0.0

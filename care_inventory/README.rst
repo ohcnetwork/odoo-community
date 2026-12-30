@@ -17,6 +17,12 @@ configure the mappings under CARE Pharmacy.
    run the first synchronization and compare physical and available stock.
 6. Inspect Dispensing history after a CARE issue and a patient return.
 
+Set the company's CARE web address in Settings under CARE to open the
+corresponding inventory summary, product or order from CARE Pharmacy.
+Linked Odoo stock moves also open their CARE orders. Staff need access
+to the destination in CARE. Upgrade the Odoo add-ons before updating
+the CARE workers to send return order UUIDs.
+
 Read the repository's docs/inventory-care.md before cutover. It covers
 configuration, prerequisites, recovery, limitations and a live test.
 The inventory API never needs the patient's identity.

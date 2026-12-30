@@ -7,8 +7,9 @@ from uuid import UUID
 from care.emr.models.inventory_item import InventoryItem
 from care.emr.models.location import FacilityLocation
 from care.emr.models.product import Product
+from care.emr.models.supply_delivery import SupplyDelivery
 from django.db import transaction
-from django.db.models import F, Q
+from django.db.models import Case, F, OuterRef, Q, Subquery, When
 from django.utils import timezone
 from pydantic import AwareDatetime, BaseModel, Field, ValidationError
 
@@ -36,7 +37,23 @@ def flush_moves(stock_id=None):
     moves = StockMove.objects.filter(sent_at=None)
     if stock_id is not None:
         moves = moves.filter(stock_id=stock_id)
-    moves = moves.select_related("stock__item__location__facility", "stock__item__product").order_by("id")
+    # A return can span multiple dispenses. Resolve its order once per allocation in the
+    # existing outbox query. Never send patient identifiers or guess a URL from a line ID.
+    order = SupplyDelivery.objects.filter(
+        external_id=OuterRef("source_id"),
+        supplied_inventory_item_id=OuterRef("stock_id"),
+        order__destination_id=OuterRef("stock__item__location_id"),
+        order__patient__isnull=False,
+    ).values("order__external_id")
+    moves = (
+        moves.select_related("stock__item__location__facility", "stock__item__product")
+        .annotate(
+            return_order_id=Case(
+                When(action__in=(StockMove.Action.RETURN, StockMove.Action.CANCEL_RETURN), then=Subquery(order))
+            )
+        )
+        .order_by("id")
+    )
     blocked = set()
     sent = 0
     for move in moves.iterator(chunk_size=100):
@@ -51,6 +68,8 @@ def flush_moves(stock_id=None):
             "product_id": str(item.product.external_id),
             "quantity": format(move.quantity, "f"),
         }
+        if move.return_order_id:
+            payload["return_order_id"] = str(move.return_order_id)
         try:
             response = OdooConnector.call_api("api/care/inventory/move", payload)
             if not isinstance(response, dict) or response.get("event_id") != move.event_id:

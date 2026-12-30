@@ -48,6 +48,8 @@ def build_payment_payload(payment: PaymentReconciliation) -> dict:
     if not payment.amount or (payment.amount < 0 and not payment.is_credit_note):
         raise OdooError("Choose a positive payment or record a refund")
     return AccountMovePaymentApiRequest(
+        facility_id=str(payment.facility.external_id),
+        account_id=str(payment.account.external_id),
         journal_x_care_id=str(payment.target_invoice.external_id) if payment.target_invoice else None,
         x_care_id=str(payment.external_id),
         amount=abs(payment.amount),

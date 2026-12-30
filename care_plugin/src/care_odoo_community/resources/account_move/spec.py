@@ -33,6 +33,9 @@ class InvoiceItem(BaseModel):
 
 
 class AccountMoveApiRequest(BaseModel):
+    facility_id: str
+    account_id: str
+    invoice_number: str | None
     x_care_id: str
     invoice_date: str
     due_date: str

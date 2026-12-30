@@ -1,7 +1,7 @@
 {
     "name": "CARE Connector",
-    "summary": "Connect CARE billing to Odoo invoices, payments and optional pharmacy inventory",
-    "version": "20.0.2.0.0",
+    "summary": "Sync CARE services, invoices and payments and open the original records from Odoo",
+    "version": "20.0.2.1.0",
     "category": "Healthcare",
     "author": "Open Healthcare Network",
     "website": "https://github.com/ohcnetwork/odoo-community",

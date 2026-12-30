@@ -1,5 +1,6 @@
 from datetime import date
 from typing import Literal
+from uuid import UUID
 
 from pydantic import Field
 
@@ -9,6 +10,8 @@ from .res_partner import PartnerData
 
 
 class AccountMovePaymentApiRequest(CareRequest):
+    facility_id: UUID | None = None
+    account_id: UUID | None = None
     x_care_id: Identifier
     journal_x_care_id: Identifier | None = None
     amount: float = Field(gt=0)

@@ -1,13 +1,16 @@
 # CARE for Odoo Community 20
 
-Use Odoo for procurement, receipts, warehouse operations and accounting. Use [CARE](https://github.com/ohcnetwork/care) for clinical care and dispensing. The companion [CARE plugin](care_plugin) connects the two servers. Each feature starts disabled in CARE.
+Use Odoo for procurement, receipts, warehouse operations and accounting. Use [CARE](https://github.com/ohcnetwork/care) for clinical care and dispensing. The companion [CARE plugin](care_plugin) connects the two servers. For a paired deployment, set `CARE_ODOO_PAIRED=true` in CARE after configuring the [connection, catalog and inventory](docs/community.md#run-care-and-odoo-together). Set **Settings → CARE → CARE web address** in Odoo to the staff-facing CARE site.
+
+Open an Odoo invoice or payment and choose **Open in CARE** to see the original document. **View billing account** opens the matching account. Staff can search by the CARE invoice number, payment reference or UUID. Patients, catalog entries and dispensing movements have links to their corresponding CARE records.
 
 | Workflow | Source of truth | What crosses the connection |
 | --- | --- | --- |
 | Purchase orders, vendor bills, receipts and supplier returns | Odoo | Only the effect on available stock |
 | Transfers, reservations and stock counts | Odoo | Available whole units per mapped store, variant and lot, including zero balances |
 | Dispenses and usable patient returns | CARE | One stock movement per issue, return allocation or reversal, keyed by a stable event ID |
-| Patient billing, optional | CARE | Issued invoices, payments, refunds and cancellations. Odoo retains its own accounting references |
+| Service catalog | CARE | Service definitions, prices, categories, retirement and reactivation. Odoo uses service products for billing |
+| Patient billing | CARE | Issued invoices, credit notes, completed patient payments, advances, refunds and cancellations. Odoo retains its own accounting references |
 | Staff, optional | CARE | Department memberships, staff profiles and aggregated workload |
 
 **Inventory sync is asynchronous.** Use dedicated dispensing shelves. Odoo can reject an issue if another process consumes the last available units before the movement arrives. CARE stops new dispensing against failed movements and stale snapshots. Follow the [stock cutover and recovery guide](docs/inventory-care.md).

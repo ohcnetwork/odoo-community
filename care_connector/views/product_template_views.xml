@@ -7,6 +7,7 @@
         <field name="arch" type="xml">
             <xpath expr="//field[@name='default_code']" position="after">
                 <field name="x_care_id" invisible="not x_care_id"/>
+                <field name="care_url" widget="url" text="Open in CARE" invisible="not care_url"/>
             </xpath>
         </field>
     </record>

@@ -43,7 +43,7 @@ class Command(BaseCommand):
             "handler": "_sync_products",
         },
         "categories": {
-            "description": "Sync ResourceCategories to Odoo",
+            "description": "Sync service categories to Odoo",
             "handler": "_sync_categories",
         },
         "suppliers": {
@@ -140,7 +140,7 @@ class Command(BaseCommand):
             self.stdout.write(f"  {name:15} - {info['description']}")
         self.stdout.write("-" * 60)
         self.stdout.write("\nUsage: python manage.py sync_to_odoo <resource_type>")
-        self.stdout.write("       python manage.py sync_to_odoo all  (sync enabled billing catalog and staff)")
+        self.stdout.write("       python manage.py sync_to_odoo all  (sync enabled service catalog and staff)")
 
     def _sync_all(self, options):
         """Sync all resource types."""
@@ -150,7 +150,7 @@ class Command(BaseCommand):
         resource_types = {
             name: self.RESOURCE_TYPES[name]
             for name in ("categories", "products")
-            if plugin_settings.CARE_ODOO_BILLING_SYNC
+            if plugin_settings.CARE_ODOO_CATALOG_SYNC
         }
         if plugin_settings.CARE_ODOO_HR_SYNC:
             resource_types.update(self.HR_RESOURCE_TYPES)
@@ -186,7 +186,7 @@ class Command(BaseCommand):
         """Sync ChargeItemDefinitions as products to Odoo."""
         from care.emr.models.charge_item_definition import ChargeItemDefinition
 
-        from care_odoo_community.resources.product_product.resource import OdooProductProductResource
+        from care_odoo_community.catalog import CatalogImport
 
         filters = self._parse_filters(options.get("filter"))
         dry_run = options.get("dry_run")
@@ -194,15 +194,15 @@ class Command(BaseCommand):
         continue_on_error = options.get("continue_on_error")
         show_progress = options.get("progress")
 
-        queryset = ChargeItemDefinition.objects.filter(deleted=False)
+        queryset = ChargeItemDefinition._base_manager.all()
         if filters:
             queryset = queryset.filter(**filters)
         queryset = queryset.order_by("id")
 
         return self._process_queryset(
             queryset=queryset,
-            resource_class=OdooProductProductResource,
-            sync_method="sync_product_to_odoo_api",
+            resource_class=CatalogImport,
+            sync_method="sync",
             dry_run=dry_run,
             batch_size=batch_size,
             continue_on_error=continue_on_error,
@@ -211,11 +211,11 @@ class Command(BaseCommand):
         )
 
     def _sync_categories(self, options):
-        """Sync ResourceCategories to Odoo."""
+        """Sync service categories to Odoo."""
         from care.emr.models.resource_category import ResourceCategory
         from care.emr.resources.resource_category.spec import ResourceCategoryResourceTypeOptions
 
-        from care_odoo_community.resources.product_category.category import OdooCategoryResource
+        from care_odoo_community.catalog import CatalogImport
 
         filters = self._parse_filters(options.get("filter"))
         dry_run = options.get("dry_run")
@@ -223,8 +223,7 @@ class Command(BaseCommand):
         continue_on_error = options.get("continue_on_error")
         show_progress = options.get("progress")
 
-        queryset = ResourceCategory.objects.filter(
-            deleted=False,
+        queryset = ResourceCategory._base_manager.filter(
             resource_type=ResourceCategoryResourceTypeOptions.charge_item_definition.value,
         )
         if filters:
@@ -233,13 +232,13 @@ class Command(BaseCommand):
 
         return self._process_queryset(
             queryset=queryset,
-            resource_class=OdooCategoryResource,
-            sync_method="sync_category_to_odoo_api",
+            resource_class=CatalogImport,
+            sync_method="sync",
             dry_run=dry_run,
             batch_size=batch_size,
             continue_on_error=continue_on_error,
             show_progress=show_progress,
-            identifier_field="name",
+            identifier_field="external_id",
         )
 
     def _sync_suppliers(self, options):

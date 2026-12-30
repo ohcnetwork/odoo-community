@@ -228,6 +228,20 @@ class InventoryTests(TestCase):
         self.assertEqual(
             {m.event_id: m.quantity for m in moves}, {f"{ref}:cancel_return": qty for ref, qty in refs.items()}
         )
+        self.api.side_effect = lambda endpoint, data, **kwargs: {"event_id": data["event_id"]}
+        # One outbox read plus one acknowledgement per move, including split returns.
+        with self.assertNumQueries(7):
+            self.assertEqual(flush_moves(), 6)
+        issues, returns = self.api.call_args_list[:2], self.api.call_args_list[2:]
+        for call in issues:
+            self.assertNotIn("return_order_id", call.args[1])
+        for call in returns:
+            payload = call.args[1]
+            self.assertEqual(payload["return_order_id"], str(delivery.order.external_id))
+            self.assertEqual(
+                set(payload),
+                {"event_id", "dispense_id", "return_order_id", "facility_id", "location_id", "product_id", "quantity"},
+            )
 
     def test_rejects_return_from_another_patient_or_in_excess_of_dispenses(self):
         self.dispense()

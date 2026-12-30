@@ -32,10 +32,18 @@ class CareStockLocation(models.Model):
     )
     facility_uuid = fields.Char("CARE facility UUID", required=True)
     location_uuid = fields.Char("CARE location UUID", required=True)
+    care_url = fields.Char("CARE inventory", compute="_compute_care_url")
     suspended = fields.Boolean(help="Report zero availability while the location is suspended.")
 
     _unique_location = models.Constraint("UNIQUE(location_id)", "This stock location is already mapped.")
     _unique_uuid = models.Constraint("UNIQUE(location_uuid)", "This CARE location is already mapped.")
+
+    @api.depends("company_id.care_base_url", "facility_uuid", "location_uuid")
+    def _compute_care_url(self):
+        for store in self:
+            store.care_url = bool(store.company_id) and store.company_id._care_url(
+                "facility", store.facility_uuid, "locations", store.location_uuid, "inventory", "summary"
+            )
 
     @api.constrains("location_id", "company_id", "facility_uuid", "location_uuid")
     def _check_mapping(self):
@@ -101,6 +109,7 @@ class CareStockBatch(models.Model):
         required=True,
         help="Use the batch-specific CARE Product ID.",
     )
+    care_url = fields.Char("CARE product", compute="_compute_care_url")
     product_id = fields.Many2one(
         "product.product",
         required=True,
@@ -128,6 +137,13 @@ class CareStockBatch(models.Model):
         "(facility_uuid, product_id, COALESCE(lot_id, 0))",
         "This product and lot already have a CARE product at the facility.",
     )
+
+    @api.depends("company_id.care_base_url", "facility_uuid", "product_uuid")
+    def _compute_care_url(self):
+        for batch in self:
+            batch.care_url = bool(batch.company_id) and batch.company_id._care_url(
+                "facility", batch.facility_uuid, "settings", "product", batch.product_uuid
+            )
 
     @api.depends("product_id.display_name", "lot_id.name", "product_uuid")
     def _compute_display_name(self):
@@ -235,6 +251,9 @@ class CareStockEvent(models.Model):
     company_id = fields.Many2one("res.company", required=True)
     event_id = fields.Char("CARE event", required=True)
     dispense_uuid = fields.Char("CARE dispense UUID", required=True, index=True)
+    return_order_uuid = fields.Char("CARE return order UUID")
+    care_url = fields.Char("CARE order", compute="_compute_care_url")
+    care_dispense_url = fields.Char("Original dispense", compute="_compute_care_url")
     batch_id = fields.Many2one("care.stock.batch", required=True, check_company=True, ondelete="restrict")
     store_id = fields.Many2one("care.stock.location", required=True, check_company=True, ondelete="restrict")
     quantity = fields.Float(required=True, digits="Product Unit")
@@ -242,6 +261,32 @@ class CareStockEvent(models.Model):
 
     _unique_event = models.Constraint("UNIQUE(event_id)", "This CARE event has already been applied.")
     _unique_move = models.Constraint("UNIQUE(move_id)", "A stock move can only belong to one event.")
+
+    @api.depends(
+        "company_id.care_base_url",
+        "store_id.facility_uuid",
+        "store_id.location_uuid",
+        "dispense_uuid",
+        "return_order_uuid",
+    )
+    def _compute_care_url(self):
+        for event in self:
+            store = event.store_id
+            event.care_dispense_url = event.company_id._care_url(
+                "facility", store.facility_uuid, "medication_dispense", "redirect", event.dispense_uuid
+            )
+            if event.return_order_uuid:
+                event.care_url = event.company_id._care_url(
+                    "facility",
+                    store.facility_uuid,
+                    "locations",
+                    store.location_uuid,
+                    "medication_return",
+                    "order",
+                    event.return_order_uuid,
+                )
+            else:
+                event.care_url = event.care_dispense_url
 
     @api.model
     def _apply(self, data):
@@ -264,6 +309,7 @@ class CareStockEvent(models.Model):
             raise CareError("Stock is being updated. Retry the event")
         qty = float(data.quantity)
         dispense = str(data.dispense_id)
+        return_order = str(data.return_order_id) if data.return_order_id else False
         existing = self.search([("event_id", "=", data.event_id)])
         if existing:
             if (
@@ -271,6 +317,9 @@ class CareStockEvent(models.Model):
                 or existing.batch_id != batch
                 or existing.quantity != qty
                 or existing.dispense_uuid != dispense
+                or (
+                    existing.return_order_uuid and return_order and existing.return_order_uuid != return_order
+                )
             ):
                 raise CareError("The event was already recorded with different details")
             return existing
@@ -299,6 +348,9 @@ class CareStockEvent(models.Model):
                 original = history.get(source + ":return")
                 if not original or original.quantity != qty:
                     raise CareError("Return reversal must match the original return")
+                if original.return_order_uuid and return_order and original.return_order_uuid != return_order:
+                    raise CareError("Return reversal must match the original CARE order")
+                return_order = original.return_order_uuid or return_order
             elif qty + returned > original.quantity or (action == "cancel" and qty != original.quantity):
                 raise CareError("Return or cancellation exceeds the outstanding dispense")
         outgoing = action in ("dispense", "cancel_return")
@@ -308,6 +360,7 @@ class CareStockEvent(models.Model):
                 "company_id": company.id,
                 "event_id": data.event_id,
                 "dispense_uuid": dispense,
+                "return_order_uuid": return_order,
                 "batch_id": batch.id,
                 "store_id": store.id,
                 "quantity": qty,
@@ -367,6 +420,21 @@ class CareStockEvent(models.Model):
         if move.state != "done" or move.quantity != qty:
             raise CareError("Odoo did not complete the exact movement")
         return move
+
+
+class StockMove(models.Model):
+    _inherit = "stock.move"
+
+    # The unique move constraint on the ledger makes this reverse relation zero-or-one.
+    care_event_ids = fields.One2many(
+        "care.stock.event", "move_id", readonly=True, groups="stock.group_stock_user"
+    )
+    care_url = fields.Char("CARE order", compute="_compute_care_url", groups="stock.group_stock_user")
+
+    @api.depends("company_id.care_base_url", "care_event_ids.care_url")
+    def _compute_care_url(self):
+        for move in self:
+            move.care_url = move.care_event_ids.care_url
 
 
 class StockQuant(models.Model):

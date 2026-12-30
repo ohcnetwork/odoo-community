@@ -16,6 +16,7 @@ class Movement(Snapshot):
     location_id: UUID
     product_id: UUID
     dispense_id: UUID
+    return_order_id: UUID | None = None
     event_id: str = Field(pattern=r"^[a-f0-9-]{36}:(dispense|cancel|return|cancel_return)$")
     quantity: Decimal = Field(gt=0, max_digits=14, decimal_places=0)
 
@@ -23,7 +24,7 @@ class Movement(Snapshot):
     def check_event(self):
         source, action = self.event_id.split(":")
         if str(UUID(source)) != source or (
-            action in ("dispense", "cancel") and source != str(self.dispense_id)
+            action in ("dispense", "cancel") and (source != str(self.dispense_id) or self.return_order_id)
         ):
             raise ValueError("Invalid event reference")
         return self

@@ -1,5 +1,6 @@
 from datetime import date
 from typing import Literal
+from uuid import UUID
 
 from pydantic import Field
 
@@ -18,8 +19,11 @@ class InvoiceItem(CareRequest):
 
 
 class AccountMoveApiRequest(CareRequest):
+    facility_id: UUID | None = None
+    account_id: UUID | None = None
     x_care_id: Identifier
     bill_type: Literal["customer"] = "customer"
+    invoice_number: str | None = Field(default=None, min_length=1, max_length=1000)
     invoice_date: date
     due_date: date
     partner_data: PartnerData
@@ -31,3 +35,13 @@ class AccountMoveApiRequest(CareRequest):
 class AccountMoveReturnApiRequest(CareRequest):
     x_care_id: Identifier
     reason: str | None = None
+
+
+class BillingLinkRequest(CareRequest):
+    document_type: Literal["invoice", "payment"]
+    odoo_id: int = Field(gt=0, strict=True)
+    x_care_id: UUID
+    patient_id: UUID
+    facility_id: UUID
+    account_id: UUID
+    invoice_number: str | None = Field(default=None, min_length=1, max_length=1000)

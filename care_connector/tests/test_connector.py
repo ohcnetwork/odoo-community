@@ -1,9 +1,11 @@
 import base64
 import json
 from datetime import date
+from uuid import uuid4
 
 from odoo import Command
 from odoo.addons.account.tests.common import AccountTestInvoicingHttpCommon
+from odoo.exceptions import ValidationError
 from odoo.tests import tagged
 
 
@@ -284,3 +286,157 @@ class TestCareConnector(AccountTestInvoicingHttpCommon):
         self.assertTrue(payment.is_reconciled)
         self._call("/api/account/move/payment/cancel", {"x_care_id": self.payment["x_care_id"]}, status=400)
         self.assertNotEqual(payment.state, "canceled")
+
+    def _billing_payloads(self):
+        self.env.company.sudo().care_base_url = "https://care.example.test"
+        patient = {**self.patient, "x_care_id": str(uuid4())}
+        invoice = {**self.invoice, "partner_data": patient, "x_care_id": str(uuid4())}
+        payment = {
+            **self.payment,
+            "partner_data": patient,
+            "x_care_id": str(uuid4()),
+            "journal_x_care_id": invoice["x_care_id"],
+        }
+        links = {"facility_id": str(uuid4()), "account_id": str(uuid4())}
+        return invoice, payment, links
+
+    def test_care_links_follow_the_document_company_and_preserve_its_number(self):
+        invoice, payment, links = self._billing_payloads()
+        result = self._call("/api/account/move", {**invoice, **links, "invoice_number": "OP-003"})["invoice"]
+        bill = self.env["account.move"].browse(result["id"])
+        receipt_id = self._call("/api/account/move/payment", {**payment, **links})["payment"]["id"]
+        receipt = self.env["account.payment"].browse(receipt_id)
+        self.assertEqual(bill.care_invoice_number, "OP-003")
+        self.assertEqual(bill.name, result["name"])
+        self.assertNotEqual(bill.name, bill.care_invoice_number)
+        base = f"https://care.example.test/facility/{links['facility_id']}/billing"
+        self.assertEqual(bill.care_url, f"{base}/invoices/{invoice['x_care_id']}")
+        self.assertEqual(receipt.care_url, f"{base}/payments/{payment['x_care_id']}")
+        self.assertEqual(bill.care_account_url, f"{base}/account/{links['account_id']}")
+        self.assertEqual(receipt.care_account_url, bill.care_account_url)
+        self.assertEqual(
+            bill.partner_id.care_url,
+            f"https://care.example.test/patient/{invoice['partner_data']['x_care_id']}",
+        )
+        self.env.company.sudo().care_base_url = False
+        self.assertFalse(bill.care_url)
+        self.assertFalse(bill.care_account_url)
+        self.assertFalse(receipt.care_url)
+        self.assertFalse(bill.partner_id.care_url)
+
+    def test_replays_can_only_fill_missing_link_fields(self):
+        invoice, payment, links = self._billing_payloads()
+        result = self._call("/api/account/move", invoice)["invoice"]
+        bill = self.env["account.move"].browse(result["id"])
+        self.assertFalse(bill.care_url)
+        fingerprint = bill.care_payload_hash
+        payload = {**invoice, **links, "invoice_number": "OP-004"}
+        item = payload["invoice_items"][0]
+        product = {**item["product_data"], "source_revision": 2, "facility_external_id": links["facility_id"]}
+        product["category"] = {**product["category"], "source_revision": 3, "retired": False}
+        payload["invoice_items"] = [{**item, "product_data": product}]
+        self.assertEqual(result, self._call("/api/account/move", payload)["invoice"])
+        self.assertEqual(result, self._call("/api/account/move", invoice)["invoice"])
+        self.assertEqual(bill.care_payload_hash, fingerprint)
+        self.assertEqual(bill.x_care_facility_id, links["facility_id"])
+        self.assertEqual(bill.care_invoice_number, "OP-004")
+        self._call("/api/account/move", {**payload, "invoice_number": "other"}, status=400)
+        self._call("/api/account/move", {**payload, "facility_id": str(uuid4())}, status=400)
+        self._call("/api/account/move/payment", {**payment, **links, "account_id": str(uuid4())}, status=400)
+        self.assertFalse(self.env["account.payment"].search([("x_care_id", "=", payment["x_care_id"])]))
+        receipt = self._call("/api/account/move/payment", payment)["payment"]
+        self.assertEqual(receipt, self._call("/api/account/move/payment", {**payment, **links})["payment"])
+        self._call("/api/account/move/payment", {**payment, **links, "facility_id": str(uuid4())}, status=400)
+        with self.assertRaises(ValidationError), self.env.cr.savepoint():
+            bill.x_care_account_id = str(uuid4())
+
+    def test_billing_link_backfill_requires_confirmed_document_and_patient(self):
+        invoice, payment, links = self._billing_payloads()
+        bill_id = self._call("/api/account/move", invoice)["invoice"]["id"]
+        receipt_id = self._call("/api/account/move/payment", payment)["payment"]["id"]
+        bill = self.env["account.move"].browse(bill_id)
+        receipt = self.env["account.payment"].browse(receipt_id)
+        before = (
+            bill.state,
+            bill.name,
+            bill.amount_total,
+            bill.care_payload_hash,
+            receipt.state,
+            receipt.amount,
+        )
+        route = "/api/care/billing/link"
+        metadata = {
+            **links,
+            "document_type": "invoice",
+            "x_care_id": invoice["x_care_id"],
+            "odoo_id": bill.id,
+            "patient_id": invoice["partner_data"]["x_care_id"],
+            "invoice_number": "OP-005",
+        }
+        for change in (
+            {"odoo_id": bill.id + 1},
+            {"patient_id": str(uuid4())},
+            {"x_care_id": str(uuid4())},
+            {"account_id": "../untrusted"},
+            {"amount": 0},
+        ):
+            self._call(route, {**metadata, **change}, status=400)
+        self.assertFalse(bill.care_url)
+        self.assertEqual(self._call(route, metadata)["document"], {"id": bill.id})
+        self.assertEqual(self._call(route, metadata)["document"], {"id": bill.id})
+        self.assertEqual(bill.care_invoice_number, "OP-005")
+        self._call(route, {**metadata, "account_id": str(uuid4())}, status=400)
+        metadata.update(document_type="payment", x_care_id=payment["x_care_id"], odoo_id=receipt.id)
+        self._call(route, metadata, status=400)
+        del metadata["invoice_number"]
+        self._call(route, {**metadata, "facility_id": str(uuid4())}, status=400)
+        self.assertFalse(receipt.care_url)
+        self.assertEqual(self._call(route, metadata)["document"], {"id": receipt.id})
+        self.assertEqual(receipt.care_account_url, bill.care_account_url)
+        self.assertEqual(
+            before,
+            (bill.state, bill.name, bill.amount_total, bill.care_payload_hash, receipt.state, receipt.amount),
+        )
+
+    def test_financial_fingerprints_match_previous_release(self):
+        # These hashes were computed by 20.0.2.0.0, before navigation metadata existed.
+        day = "2025-04-12"
+        bill_id = self._call("/api/account/move", {**self.invoice, "invoice_date": day, "due_date": day})[
+            "invoice"
+        ]["id"]
+        receipt_id = self._call("/api/account/move/payment", {**self.payment, "payment_date": day})[
+            "payment"
+        ]["id"]
+        self.assertEqual(
+            self.env["account.move"].browse(bill_id).care_payload_hash,
+            "a0ca84ce2babea83f0bc225ecc35d012127bfecf17fb95dc4f6fca5aa67b0013",
+        )
+        self.assertEqual(
+            self.env["account.payment"].browse(receipt_id).care_payload_hash,
+            "8eedd0320fd56a30da98205ebb5b0f7d5892e956f2ba9a4b92d316486c3aee7b",
+        )
+
+    def test_backfill_rejects_unverified_legacy_invoice(self):
+        invoice, _, links = self._billing_payloads()
+        patient_id = self._call("/api/add/partner", invoice["partner_data"])["partner"]["id"]
+        legacy = self.env["account.move"].create(
+            {
+                "move_type": "out_invoice",
+                "x_care_id": invoice["x_care_id"],
+                "partner_id": patient_id,
+            }
+        )
+        self._call(
+            "/api/care/billing/link",
+            {
+                **links,
+                "document_type": "invoice",
+                "x_care_id": invoice["x_care_id"],
+                "odoo_id": legacy.id,
+                "patient_id": invoice["partner_data"]["x_care_id"],
+            },
+            status=400,
+        )
+        self.assertFalse(legacy.care_url)
+        self.assertFalse(legacy.x_care_account_id)
+        self.assertEqual(legacy.state, "draft")

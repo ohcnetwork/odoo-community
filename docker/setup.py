@@ -13,11 +13,13 @@ if country and company.country_id.code != country:
     )
 if name := os.getenv("ODOO_COMPANY"):
     company.name = name
+if care_url := os.getenv("CARE_BASE_URL"):
+    company.care_base_url = care_url
 if url := os.getenv("ODOO_URL"):
     env["ir.config_parameter"].set_str("web.base.url", url)
     env["ir.config_parameter"].set_bool("web.base.url.freeze", True)
 
-billing = os.getenv("ODOO_BILLING") == "true"
+billing = os.getenv("ODOO_BILLING", "false").lower() in {"true", "1"}
 groups = [
     "base.group_user",
     "stock.group_stock_user",
@@ -74,6 +76,23 @@ def journal(code):
 
 
 if billing:
+    # Opt-in for local trials with CARE's default final invoice precision.
+    if os.getenv("ODOO_WHOLE_UNIT_ROUNDING") == "true" and not company.care_rounding_id:
+        gain = company.default_cash_difference_income_account_id
+        loss = company.default_cash_difference_expense_account_id
+        if not gain or not loss:
+            raise ValueError("Configure rounding accounts under Settings → CARE")
+        company.care_rounding_id = env["account.cash.rounding"].create(
+            {
+                "name": "CARE whole units",
+                "company_id": company.id,
+                "rounding": 1.0,
+                "rounding_method": "HALF-UP",
+                "strategy": "add_invoice_line",
+                "profit_account_id": gain.id,
+                "loss_account_id": loss.id,
+            }
+        )
     journal("cash")
     bank = journal("bank")
     methods = env["account.payment.method.line"]

@@ -10,6 +10,22 @@ Use one Odoo database and one service user's default company per CARE plugin con
 4. Under **CARE Pharmacy → Dispensing locations**, map the CARE facility and store UUIDs to a company-owned internal location. In **Products and lots**, map each CARE Product UUID to one storable variant and its exact lot, and select every dispensing location for that batch. The lot number must match CARE's batch exactly. For an untracked variant leave the lot blank on both sides. Serial numbers are unsupported.
 5. Confirm that one Odoo stock unit equals one CARE dispensing unit. Configure purchase packs and conversions in Odoo. CARE shows only available whole units, rounded down. Stock in other bins, child locations, packages, consignment or existing reservations is unavailable to this integration.
 
+### Open a record in CARE
+
+Set **Settings → CARE → CARE web address** for each Odoo company. Use the staff web app address, such as `https://care.example.org`. Leave it empty to hide the links. Staff sign in to CARE with their own accounts and need permission to view the destination.
+
+Use **Open in CARE** from the following Odoo screens.
+
+| Odoo screen | CARE destination |
+| --- | --- |
+| Dispensing locations | The location’s inventory summary |
+| Products and lots | The mapped batch’s Product record |
+| Dispensing history or the linked stock move | The dispense order for an issue or cancellation, or the return order for a patient return or reversal |
+
+Open a return in **Dispensing history** to see the original dispense as well. A return that spans several dispenses has one entry per allocation, all linked to the same return order. Older events without a return order ID link to the original dispense. CARE resolves the dispense to its current order. A historical dispense without an order has no order page in CARE. The optional **CARE order** column in the stock moves list is hidden by default.
+
+For an existing deployment, upgrade the Odoo `care_connector` and `care_inventory` modules before updating CARE workers. Older Odoo versions reject the additional return order field.
+
 ### Review a new receipt
 
 After receiving or transferring a new lot, open **CARE Pharmacy → Dispensing locations → Unmapped stock** as an inventory administrator. Review the shelf, product, lot and reservations. Choose **Link to CARE** to prefill the mapping. Confirm the dispensing unit and the CARE Product UUID before saving. If the batch is already linked at this facility, open the existing mapping and add the shelf to its dispensing locations. The review action leaves all stock quantities unchanged. Suspended links remain mapped and continue reporting zero.
@@ -38,7 +54,7 @@ Odoo supplies expiry timestamps when present. A missing Odoo expiry leaves the C
 
 CARE consumes inventory when a dispense first enters any non-cancelled status, including preparation. Finishing preparation does not issue stock twice. Cancelling restores the original issue. CARE patient returns specify a patient and batch. The plugin allocates completed return lines to that patient's completed, outstanding dispenses at that store, oldest first. Partial and multiple returns are supported. A return spanning issues generates one movement per allocation. Reversing the return reuses the exact allocations. Resolve historical returns from before cutover separately. Only returns marked in normal condition can replenish stock. Follow local policy for quarantine and disposal of items unsuitable for dispensing.
 
-Each CARE stock change is saved with its outgoing movement in the same database transaction. The worker runs after commit. A rollback saves neither. Only movement and dispense identifiers, quantity, and facility, store and Product UUIDs cross the inventory API. Retried events keep their identifiers. Preserve the `StockMove` history for future reversals.
+Each CARE stock change is saved with its outgoing movement in the same database transaction. The worker runs after commit. A rollback saves neither. CARE sends movement and dispense identifiers, the return order UUID when available, quantity, and facility, store and Product UUIDs. The inventory API receives no patient identifiers. Retried events keep their identifiers. Preserve the `StockMove` history for future reversals.
 
 Synchronization is asynchronous. There is no cross-system transaction or real-time stock reservation. Avoid competing withdrawals at dispensing locations. A failed movement blocks subsequent movements of that item and further dispensing until resolved. Pending credits cannot fund another dispense. A stale or concurrent snapshot cannot overwrite an unacknowledged issue.
 
@@ -72,3 +88,20 @@ python manage.py test care_odoo_community.tests.test_inventory_live
 ```
 
 The test verifies quantities after a purchase receipt, issue, duplicate delivery of the same event, partial patient return, return reversal and issue cancellation. A successful run restores stock to ten units. The Odoo database retains its audit trail.
+
+### Include invoices, payments and refunds in the same test
+
+Use the same disposable database, a generic chart with default cash difference accounts and the standard CARE whole-unit final rounding setting. After seeding, run this in the add-ons checkout to grant the local service billing access, set a fictional web address and configure rounding.
+
+```bash
+CARE_BASE_URL=https://care.example.org ODOO_BILLING=true ODOO_WHOLE_UNIT_ROUNDING=true \
+  odoo shell -d livestock --no-http < docker/setup.py
+```
+
+With the Odoo server running and the same CARE test environment as above, run this from CARE.
+
+```bash
+CARE_ODOO_PAIRED=true python manage.py test care_odoo_community.tests.test_inventory_live
+```
+
+Leave the individual billing and catalog flags unset so they inherit paired mode. This run creates real test accounting entries. It publishes a service, checks the connection, dispenses four units and issues the resulting charge through the CARE billing API. It collects the rounded amount, replays the stock movement and verifies six units remain. A completed patient return generates a CARE credit note. The test pays the refund and checks that Odoo and CARE agree on ten available units. Reconciled payments stay intact. Accountants must resolve any direct cancellation request for a reconciled payment.

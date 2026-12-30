@@ -120,6 +120,58 @@ class TestDispensing(TransactionCase):
         self.service._apply(self.movement("cancel_return", "2", token))
         self.assert_available(7)
 
+    def test_care_links_follow_the_company_and_ledger(self):
+        company = self.store.company_id
+        company.care_base_url = False
+        issue = self.service._apply(self.movement()).with_user(self.user)
+        self.assertFalse(issue.care_url)
+        self.assertFalse(issue.move_id.care_url)
+        self.assertFalse(issue.store_id.care_url)
+        self.assertFalse(issue.batch_id.care_url)
+
+        company.care_base_url = "https://care.example.org/app/"
+        facility = f"https://care.example.org/app/facility/{self.store.facility_uuid}"
+        location = f"{facility}/locations/{self.store.location_uuid}"
+        dispense = f"{facility}/medication_dispense/redirect/{self.dispense_id}"
+        self.assertEqual(issue.store_id.care_url, f"{location}/inventory/summary")
+        self.assertEqual(issue.batch_id.care_url, f"{facility}/settings/product/{self.batch.product_uuid}")
+        self.assertEqual(issue.care_url, dispense)
+        self.assertEqual(issue.move_id.care_url, dispense)
+        self.assertEqual(self.service._apply(self.movement("cancel")).care_url, dispense)
+        # A reference alone cannot turn an unrelated Odoo movement into a CARE link.
+        unrelated = issue.move_id.copy({"origin": issue.move_id.origin})
+        self.assertFalse(unrelated.care_url)
+        company.care_base_url = False
+        self.assertFalse(issue.move_id.care_url)
+
+    def test_return_links_and_replay(self):
+        self.env.company.care_base_url = "https://care.example.org"
+        issue = self.service._apply(self.movement())
+        order, source = str(uuid4()), str(uuid4())
+        payload = self.movement("return", "1", source, return_order_id=order)
+        event = self.service._apply(payload).with_user(self.user)
+        expected = (
+            f"https://care.example.org/facility/{self.store.facility_uuid}"
+            f"/locations/{self.store.location_uuid}/medication_return/order/{order}"
+        )
+        self.assertEqual(event.care_url, expected)
+        self.assertEqual(event.move_id.care_url, expected)
+        self.assertEqual(event.care_dispense_url, issue.care_url)
+        self.assertEqual(self.service._apply(payload), event)
+        self.assertEqual(self.service._apply(self.movement("return", "1", source)), event)
+        with self.assertRaises(CareError):
+            self.service._apply(self.movement("return", "1", source, return_order_id=uuid4()))
+        with self.assertRaises(CareError):
+            self.service._apply(self.movement("cancel_return", "1", source, return_order_id=uuid4()))
+        reversal = self.service._apply(self.movement("cancel_return", "1", source))
+        self.assertEqual(reversal.care_url, expected)
+        legacy = self.service._apply(self.movement("return", "1", str(uuid4())))
+        self.assertEqual(legacy.care_url, issue.care_url)
+        with self.assertRaises(RequestError):
+            self.movement(return_order_id=order)
+        with self.assertRaises(RequestError):
+            self.movement("return", "1", source, return_order_id="https://other.example.org")
+
     def test_expired_suspended_and_wrong_facility(self):
         with self.assertRaises(CareError):
             self.service._apply(self.movement(facility_id=str(uuid4())))

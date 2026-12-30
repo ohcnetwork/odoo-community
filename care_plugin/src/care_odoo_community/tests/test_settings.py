@@ -27,3 +27,17 @@ class ConfigurationTests(SimpleTestCase):
         with override_settings(PLUGIN_CONFIGS={PLUGIN_NAME: config}):
             with self.assertRaisesMessage(ImproperlyConfigured, "requires CARE_ODOO_BILLING_SYNC"):
                 PluginSettings()
+
+    def test_paired_mode_defaults_and_overrides(self):
+        with patch.dict("os.environ", clear=True):
+            with override_settings(PLUGIN_CONFIGS={PLUGIN_NAME: {"CARE_ODOO_PAIRED": "true"}}):
+                self.assertTrue(plugin_settings.CARE_ODOO_BILLING_SYNC)
+                self.assertTrue(plugin_settings.CARE_ODOO_CATALOG_SYNC)
+                self.assertTrue(plugin_settings.CARE_ODOO_INVENTORY_SYNC)
+                self.assertFalse(plugin_settings.CARE_ODOO_HR_SYNC)
+                self.assertFalse(plugin_settings.CARE_ODOO_CASH_SESSIONS)
+            with patch.dict("os.environ", CARE_ODOO_PAIRED="1", CARE_ODOO_BILLING_SYNC="0"):
+                with override_settings(PLUGIN_CONFIGS={PLUGIN_NAME: {"CARE_ODOO_CATALOG_SYNC": False}}):
+                    self.assertFalse(plugin_settings.CARE_ODOO_BILLING_SYNC)
+                    self.assertFalse(plugin_settings.CARE_ODOO_CATALOG_SYNC)
+                    self.assertTrue(plugin_settings.CARE_ODOO_INVENTORY_SYNC)

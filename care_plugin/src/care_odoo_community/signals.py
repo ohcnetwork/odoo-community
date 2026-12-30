@@ -9,12 +9,13 @@ from care.emr.resources.invoice.spec import (
     InvoiceStatusOptions,
 )
 from care.emr.resources.payment_reconciliation.spec import (
+    PaymentReconciliationOutcomeOptions,
     PaymentReconciliationStatusOptions,
     PaymentReconciliationTypeOptions,
 )
 from care.users.models import User
 from django.db import transaction
-from django.db.models.signals import post_delete, post_save
+from django.db.models.signals import post_delete, post_save, pre_save
 from django.dispatch import receiver
 
 from care_odoo_community.resources.utils import format_name
@@ -76,6 +77,55 @@ def queue_invoice(sender, instance, raw, update_fields, **kwargs):
         queue_document(instance, Operation.CANCEL_INVOICE)
 
 
+@receiver(pre_save, sender=PaymentReconciliation)
+def protect_exported_payment(sender, instance, raw, update_fields, **kwargs):
+    """An exported receipt is a financial record. Corrections use cancellation and reissue."""
+    if raw or instance._state.adding or not plugin_settings.CARE_ODOO_BILLING_SYNC:
+        return
+    from care_odoo_community.connector.connector import OdooError
+    from care_odoo_community.models import BillingEvent
+
+    tracked = {
+        "account",
+        "target_invoice",
+        "facility",
+        "amount",
+        "issuer_type",
+        "is_credit_note",
+        "reconciliation_type",
+        "payment_datetime",
+        "location",
+        "method",
+        "reference_number",
+        "outcome",
+        "status",
+        "deleted",
+    }
+    fields = [
+        field
+        for field in sender._meta.concrete_fields
+        if field.name in tracked
+        and (update_fields is None or field.name in update_fields or field.attname in update_fields)
+    ]
+    if (
+        not fields
+        or not BillingEvent.objects.filter(
+            document_id=instance.external_id, operation=BillingEvent.Operation.PAYMENT
+        ).exists()
+    ):
+        return
+    before = sender._base_manager.get(pk=instance.pk)
+    for field in fields:
+        value = getattr(instance, field.attname)
+        if field.name == "status" and value in (
+            PaymentReconciliationStatusOptions.cancelled,
+            PaymentReconciliationStatusOptions.entered_in_error,
+        ):
+            continue
+        if getattr(before, field.attname) != field.to_python(value):
+            raise OdooError("Cancel the exported payment and reissue it to change its financial details")
+
+
 @receiver(post_save, sender=PaymentReconciliation)
 def queue_payment(sender, instance, raw, **kwargs):
     if raw or instance.deleted or not plugin_settings.CARE_ODOO_BILLING_SYNC:
@@ -85,7 +135,10 @@ def queue_payment(sender, instance, raw, **kwargs):
     from care_odoo_community.billing import Operation, queue_document
     from care_odoo_community.resources.account_move_payment.payment import build_payment_payload
 
-    if instance.status == PaymentReconciliationStatusOptions.active:
+    if (
+        instance.status == PaymentReconciliationStatusOptions.active
+        and instance.outcome == PaymentReconciliationOutcomeOptions.complete
+    ):
         queue_document(instance, Operation.PAYMENT, build_payment_payload)
     elif instance.status in (
         PaymentReconciliationStatusOptions.cancelled,

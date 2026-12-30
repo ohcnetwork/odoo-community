@@ -1,7 +1,7 @@
 from odoo import Command
 
 from ..authentication.authenticate_user import CareError
-from .common import by_care_id, document_identity
+from .common import by_care_id, document_identity, document_link_values, enrich_document
 from .product_product import ProductUtility
 from .res_partner import PartnerUtility
 
@@ -10,9 +10,17 @@ class AccountUtility:
     @classmethod
     def get_or_create_account_move(cls, env, data):
         invoice, fingerprint = document_identity(env, "account.move", data)
+        links = document_link_values(data)
+        if data.facility_id and any(
+            entry.facility_external_id and entry.facility_external_id != data.facility_id
+            for item in data.invoice_items
+            for entry in (item.product_data, item.product_data.category)
+        ):
+            raise CareError("The invoice includes a charge from a different facility")
         if invoice:
             if invoice.state != "posted":
                 raise CareError("The linked invoice is no longer posted")
+            enrich_document(invoice, data.partner_data.x_care_id, links)
             return invoice
         if data.partner_data.partner_type != "person":
             raise CareError("A patient is required for a CARE invoice")
@@ -27,6 +35,7 @@ class AccountUtility:
                 "partner_id": partner.id,
                 "x_care_id": data.x_care_id,
                 "care_payload_hash": fingerprint,
+                **links,
                 "invoice_date": data.invoice_date,
                 "invoice_date_due": data.due_date,
                 "invoice_cash_rounding_id": env.company.care_rounding_id.id,

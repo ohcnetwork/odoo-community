@@ -19,26 +19,29 @@ ROUTES = {
 }
 
 
-def queue_document(instance, operation, build_payload=None):
+def queue_document(instance, operation, build_payload=None, *, dispatch=True):
     """The Django write and outbox entry share the request transaction."""
     if instance.facility_id != instance.account.facility_id:
         raise OdooError("The billing account must belong to this facility")
     account = instance.account.external_id
     if not build_payload:
         prior = Operation.INVOICE if operation == Operation.CANCEL_INVOICE else Operation.PAYMENT
-        if not BillingEvent.objects.filter(document_id=instance.external_id, operation=prior).exists():
-            return
+        original = BillingEvent.objects.filter(document_id=instance.external_id, operation=prior).first()
+        if not original:
+            return False
+        if original.account_id != account:
+            raise OdooError("The original Odoo document belongs to a different CARE account")
 
     def snapshot():
         # CARE can pass JSON strings for money and dates to Django. Read the persisted
         # document in this transaction so the queue gets the exact database values.
         if build_payload:
             related = ["patient"] if operation == Operation.INVOICE else ["account__patient", "target_invoice"]
-            stored = type(instance).objects.select_related("account", *related).get(pk=instance.pk)
+            stored = type(instance).objects.select_related("account", "facility", *related).get(pk=instance.pk)
             return build_payload(stored)
         return {"x_care_id": str(instance.external_id), "reason": instance.status}
 
-    _, created = BillingEvent.objects.get_or_create(
+    event, created = BillingEvent.objects.get_or_create(
         document_id=instance.external_id,
         operation=operation,
         defaults={
@@ -46,8 +49,11 @@ def queue_document(instance, operation, build_payload=None):
             "payload": snapshot,
         },
     )
-    if created:
+    if event.account_id != account:
+        raise OdooError("Cancel the exported document and reissue it on the new account")
+    if created and dispatch:
         transaction.on_commit(partial(send_billing.delay, str(account)), robust=True)
+    return created
 
 
 def flush_billing(account_id=None, limit=100):
@@ -65,6 +71,14 @@ def flush_billing(account_id=None, limit=100):
         if not batch:
             break
         for event in batch:
+            # At cutover a payment may have arrived before its older invoice was imported.
+            # Let only that exact invoice jump ahead, leaving unrelated account events in order.
+            if event.operation == Operation.PAYMENT and (target := event.payload.get("journal_x_care_id")):
+                prerequisite = pending.filter(
+                    operation=Operation.INVOICE, document_id=target, account_id=event.account_id
+                ).first()
+                if prerequisite:
+                    event = prerequisite
             endpoint, key = ROUTES[event.operation]
             try:
                 response = OdooConnector.call_api(endpoint, event.payload)

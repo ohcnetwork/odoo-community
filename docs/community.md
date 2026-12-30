@@ -2,9 +2,65 @@
 
 ## Choose the deployment
 
-Use Odoo Community 20 on a server where you can install Python add-ons, and CARE with its worker and scheduler. Configure one CARE deployment for one Odoo database and one service user's primary company. That company can have multiple mapped CARE facilities. Use separate configurations for independent legal entities. Never enable deployment-wide HR or billing sync across unrelated facilities.
+Use Odoo Community 20 on a server where you can install Python add-ons, and CARE with its worker and scheduler. Configure one CARE deployment for one Odoo database and one service user's primary company. That company can have multiple mapped CARE facilities. Use separate configurations for independent legal entities. The billing, catalog and HR switches apply to the whole CARE deployment. Keep unrelated legal entities separate.
 
-### Local trial
+## Run CARE and Odoo together
+
+1. Install the **CARE Connector** and **CARE Pharmacy Inventory** add-ons. Configure one integration user with inventory, product, billing and partner permissions using the [managed installation steps](#managed-installation). Choose a fiscal localization, configure the journals and test invoice rounding.
+2. In Odoo **Settings → CARE → CARE web address**, enter the staff-facing web app root, for example `https://care.example.org`. Leave off API paths, queries, secrets and fragments. The address belongs to the active company. A deployment prefix is supported. Use HTTPS outside localhost.
+3. Install the [CARE server plug](../care_plugin/README.md) and run its migrations. Set the same Odoo host, database and service credentials on the API, Celery workers and Beat. In CARE set `CARE_ODOO_PAIRED=true`. This enables service catalog, billing and inventory. You can override any one feature, for example `CARE_ODOO_INVENTORY_SYNC=false` during a phased rollout. Staff and cashier sessions stay off by default.
+4. Before accepting new work, load the existing service catalog, decide which historical bills to import, and complete the [empty store and batch checks](inventory-care.md). Keep front-line writes paused during initial reconciliation. Run the commands below in the CARE environment. Rehearse these imports with fictional data in staging first.
+
+```sh
+python manage.py sync_to_odoo categories --dry-run
+python manage.py sync_to_odoo products --dry-run
+# After reviewing the selected records
+python manage.py sync_to_odoo categories
+python manage.py sync_to_odoo products
+python manage.py sync_odoo_inventory
+python manage.py check_odoo_sync
+```
+
+5. Start the API, workers and one Beat scheduler. New changes dispatch after the CARE transaction commits. Each minute the workers retry the billing, catalog and inventory queues and refresh stock. Check `python manage.py check_odoo_sync --json` for failed deliveries, disabled queues with pending work, stale stock, permissions, rounding, journals and missing links. Check that the company and currency match and that pending counts drain. The check exits nonzero on detected problems.
+
+### Follow a record from Odoo
+
+| In Odoo | In CARE |
+| --- | --- |
+| Invoice or credit note → **Open in CARE** | The original invoice in its issuing facility |
+| Payment or advance → **Open in CARE** | The matching payment record |
+| Invoice or payment → **View billing account** | The billing account shared by related documents |
+| Patient contact | Patient profile |
+| Service product or category | Charge item definition or service category in facility settings |
+| Dispensing history or stock move | Dispense or patient return order |
+| Dispensing location or batch | Location stock or the CARE Product |
+
+Enable the optional CARE links in the invoice and payment list views. Search by CARE invoice number, payment reference or CARE ID. Odoo and CARE retain their own document numbers. Links use identifiers, with no embedded credentials. Each user signs in to CARE with their own permissions. Updating the company's web address updates existing links. An older orderless dispense may have no CARE detail page.
+
+### Existing invoices and payments
+
+Use the facility UUID from CARE. Both commands preview by default. Run with `--apply` only after checking the target company, counts and date window.
+
+```sh
+python manage.py sync_odoo_history links --facility "$FACILITY_UUID"
+python manage.py sync_odoo_history links --facility "$FACILITY_UUID" --apply
+```
+
+The **links** command fills missing navigation fields only for documents with an acknowledged Odoo ID in CARE. Odoo verifies the earlier import, company, CARE ID, patient and existing references. The command never creates, cancels or changes the amount of a financial document. A partial run can be repeated safely. Old hospital-specific imports without a verified acknowledgement need [manual reconciliation](upgrade.md).
+
+```sh
+python manage.py sync_odoo_history billing --facility "$FACILITY_UUID" --start 2026-01-01 --end 2026-01-31
+python manage.py sync_odoo_history billing --facility "$FACILITY_UUID" --start 2026-01-01 --end 2026-01-31 --apply
+python manage.py sync_odoo_billing
+```
+
+The **billing** command queues real financial documents for posting. Use a small, reconciled window of CARE creation dates, inclusive in CARE local time. Both dates are required. Issued and balanced invoices come first, followed by active completed patient payments and refunds. Drafts, cancelled documents, third-party payments, adjustments and previously queued records are excluded. Include the target invoice in the window or import it first. Historical cash payments cannot enter a current cashier session. Check fiscal lock dates, taxes and opening balances with accounting. Avoid importing amounts already represented by a ledger cutover or manual entry. History does not reconstruct past cancellation sequences. The queue commits as one transaction before any delivery.
+
+### Rounding
+
+CARE uses two decimal places for accounting and defaults to **zero decimal places for the final invoice total**. With that configuration select **Settings → CARE → Invoice rounding** and a company cash rounding rule with precision `1.00`, method **Nearest**, strategy **Add a rounding line**, and approved gain and loss accounts. An amount of 8.40 then posts as 8.00 with a separate rounding line. If `INVOICE_FINAL_AMOUNT_PRECISION` already matches the currency precision, ordinary currency rounding normally suffices. Verify the actual settings and representative credit notes and tax-inclusive bills. A total mismatch stays pending for review.
+
+## Local trial
 
 The Compose configuration binds Odoo to loopback on port 8069. Use fresh test credentials, a new database and fictional data. The admin and integration passwords are applied on account creation. Subsequent password changes belong in Odoo and the CARE secret store.
 
@@ -22,19 +78,22 @@ docker compose logs -f odoo-setup
 | ODOO_COMPANY, ODOO_URL | Unset | Company name and public URL for generated links |
 | ODOO_DB, ODOO_PORT | odoo, 8069 | PostgreSQL database and local HTTP port |
 | CARE_ODOO_USERNAME | care-integration | Dedicated internal service login |
-| ODOO_BILLING | false | Billing permissions, discount groups and demo journal mappings |
+| CARE_BASE_URL | Unset | Staff-facing CARE web app address for this Odoo company |
+| CARE_ODOO_PAIRED | false | Enable Odoo billing setup. Also set this variable on CARE separately |
+| ODOO_BILLING | Inherits paired mode | Billing permissions, discount groups and demo journal mappings |
+| ODOO_WHOLE_UNIT_ROUNDING | false | Create a demo whole-unit rule using the chart’s cash difference accounts if billing is enabled and no rule is selected |
 | ODOO_CASH_SESSIONS | false | Cash sessions. Requires billing |
 | ODOO_HR | false | Employee and roster modules and HR permission |
 
 Set optional features before startup. Use lowercase `true` to enable one. An existing installation retains its modules when a flag is turned off. The bootstrap updates the dedicated account's assigned groups. It refuses to adopt an unrelated login. A restart does not migrate a legacy installation or change its fiscal country. Keep the database password stable across restarts. Preserve both named volumes and test restoration.
 
-### Managed installation
+## Managed installation
 
 1. Put the selected Odoo add-on directories on the add-ons path and install `packaging>=23` and `pydantic>=2.7,<3` in the same Python environment as Odoo. Restart Odoo and update the Apps list. Install **CARE Pharmacy Inventory**. Its dependencies include Purchase, Inventory, Expiration Dates and CARE Connector.
 2. Select the fiscal localization and company currency. Enable lots and expiry tracking as appropriate. Restrict database selection and network access. Use a trusted reverse proxy with TLS and disable request-body, authorization-header and query-string logging.
 3. Create a dedicated internal user with one company, **CARE integration** and Inventory user rights. Use a read/write API key where supported. Grant additional permissions only for the [features you enable](../care_connector/README.rst). Do not use the administrator account.
 4. Install the [CARE server plugin](../care_plugin/README.md). Apply its migrations before enabling sync. Run the [inventory acceptance check](inventory-care.md) against an empty dispensing store.
-5. Enable and test optional features separately. Monitor both queues and retain the CARE movement history, Odoo journal entries and corresponding backup sets.
+5. Enable and test optional features separately. Monitor the three queues and retain the CARE movement history, Odoo journal entries and corresponding backup sets.
 
 ## India
 
@@ -64,7 +123,7 @@ This test creates and cancels real accounting documents in a disposable local da
 
 ```sh
 odoo -d carebilling -i care_inventory --stop-after-init
-ODOO_BILLING=true odoo shell -d carebilling --no-http < docker/setup.py
+CARE_BASE_URL=https://care.example.org ODOO_BILLING=true odoo shell -d carebilling --no-http < docker/setup.py
 odoo -d carebilling --db-filter='^carebilling$' --http-interface=127.0.0.1
 ```
 
@@ -73,7 +132,7 @@ From the CARE environment run
 ```sh
 export CARE_ODOO_HOST=127.0.0.1 CARE_ODOO_PROTOCOL=http CARE_ODOO_PORT=8069
 export CARE_ODOO_DATABASE=carebilling CARE_ODOO_BILLING_E2E=1
-python manage.py test care_odoo_community.tests.test_invoice.LiveBillingTests
+python manage.py test care_odoo_community.tests.test_invoice.LiveBillingTests care_odoo_community.tests.test_catalog.LiveCatalogTests
 ```
 
-The tests issue an invoice, register a bank payment and replay both requests. A separate case cancels a patient advance and an unpaid invoice and verifies both Odoo references. Fully reconciled payments require an accountant to resolve them in Odoo before a cancellation can succeed. A rejected cancellation remains pending in CARE and blocks later documents for the same account.
+The tests check connectivity, issue a two-decimal invoice, register a bank payment, replay both requests and verify the link endpoint. They also create, edit, retire and reactivate a catalog entry using the same Odoo variant. A separate case cancels a patient advance and an unpaid invoice and verifies both Odoo references. Fully reconciled payments require an accountant to resolve them in Odoo before a cancellation can succeed. A rejected cancellation remains pending in CARE and blocks later documents for the same account.

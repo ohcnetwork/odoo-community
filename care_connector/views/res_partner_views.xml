@@ -6,7 +6,8 @@
         <field name="inherit_id" ref="base.view_partner_form"/>
         <field name="arch" type="xml">
             <xpath expr="//field[@name='function']" position="after">
-                <field name="x_care_id" invisible="not x_care_id"/>
+                <field name="care_url" widget="url" text="Open in CARE" invisible="not care_url"/>
+                <field name="x_care_id" invisible="not x_care_id or care_url"/>
             </xpath>
         </field>
     </record>

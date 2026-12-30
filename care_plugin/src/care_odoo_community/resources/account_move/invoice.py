@@ -51,6 +51,9 @@ def build_invoice_payload(invoice: Invoice) -> dict:
     # CARE permits a blank issue date. Freeze the issuance timestamp in this event.
     date = format_datetime_to_local_date(invoice.issue_date or invoice.modified_date)
     return AccountMoveApiRequest(
+        facility_id=str(invoice.facility.external_id),
+        account_id=str(invoice.account.external_id),
+        invoice_number=(invoice.number or "").strip() or None,
         partner_data=PartnerData.patient(invoice.patient),
         invoice_items=items,
         invoice_date=date,

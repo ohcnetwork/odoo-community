@@ -60,6 +60,7 @@ class CallApiTests(SimpleTestCase):
         ):
             OdooConnector.call_api("api/endpoint", {}, "GET")
         self.assertNotIsInstance(raised.exception, OdooConnectionError)
+        self.assertEqual(raised.exception.http_status, 400)
 
     def test_the_reason_reaches_the_screen(self):
         # Care's screens skip a bare list, which is what a plain text turns into

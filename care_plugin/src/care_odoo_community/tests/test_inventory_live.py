@@ -54,6 +54,7 @@ class LiveInventoryTests(APITestCase):
             facility=facility,
             slug=f"f-{facility.external_id}-live-test",
             name="Test tablet",
+            base_unit={"system": "http://unitsofmeasure.org", "code": "{tbl}", "display": "tablet"},
             status="active",
             product_type="medication",
             code={"code": "test", "display": "Test tablet", "system": "https://example.org/codes"},

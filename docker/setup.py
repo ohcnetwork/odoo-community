@@ -19,6 +19,25 @@ if url := os.getenv("ODOO_URL"):
     env["ir.config_parameter"].set_str("web.base.url", url)
     env["ir.config_parameter"].set_bool("web.base.url.freeze", True)
 
+# Enable only the native Inventory features used by CARE. Resolve the same
+# implied groups as Settings (including both groups for lot tracking) without
+# saving unrelated settings. care_inventory already requires product_expiry.
+features = ["group_uom", "group_stock_production_lot", "group_stock_multi_locations"]
+settings = env["res.config.settings"]
+enable_locations = not settings.default_get(features)["group_stock_multi_locations"]
+for _, targets, feature in settings._get_classified_fields(features)["group"]:
+    targets._apply_group(feature)
+
+if enable_locations:
+    # Mirror Odoo's first-time storage location setup for internal transfers.
+    env["stock.warehouse"].search([]).int_type_id.active = True
+    for xmlid in (
+        "stock.stock_location_view_tree2_editable",
+        "stock.stock_location_view_form_editable",
+    ):
+        if view := env.ref(xmlid, raise_if_not_found=False):
+            view.active = False
+
 billing = os.getenv("ODOO_BILLING", "false").lower() in {"true", "1"}
 groups = [
     "base.group_user",

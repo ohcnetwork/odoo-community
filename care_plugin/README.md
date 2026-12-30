@@ -10,7 +10,7 @@ Build the wheel from a reviewed checkout, place it in the CARE build context and
 [
   {
     "name": "care_odoo_community",
-    "package_name": "/opt/plugins/care_odoo_community-0.3.0-py3-none-any.whl",
+    "package_name": "/opt/plugins/care_odoo_community-0.4.0-py3-none-any.whl",
     "version": ""
   }
 ]
@@ -25,7 +25,7 @@ Run the normal CARE plug installation step, then `python manage.py migrate` and 
 | `CARE_ODOO_PROTOCOL`, `CARE_ODOO_PORT` | HTTPS and standard port by default. Reserve HTTP for local tests |
 | `CARE_ODOO_PAIRED` | Enable service catalog, billing and inventory together. Each individual flag can override this default |
 | `CARE_ODOO_CATALOG_SYNC` | Send service and category changes and retire withdrawn services |
-| `CARE_ODOO_INVENTORY_SYNC` | Import mapped stock and send dispenses, returns and cancellations |
+| `CARE_ODOO_INVENTORY_SYNC` | Publish Product Knowledge, connect stores, import lots and exchange transfers, dispenses and returns |
 | `CARE_ODOO_STOCK_MAX_AGE_SECONDS` | Maximum snapshot age before blocking dispensing, default 300 seconds |
 | `CARE_ODOO_BILLING_SYNC` | Send new issued invoices, completed patient payments, refunds and cancellations |
 | `CARE_PATIENT_OFFICIAL_IDENTIFIER` | Optional CARE identifier configuration UUID to supply a patient reference on bills |
@@ -42,7 +42,9 @@ Run `python manage.py check_odoo_sync` after initial stock setup. For monitoring
 
 ## Operations
 
-Follow the [dispensing store guide](../docs/inventory-care.md) before enabling stock sync. Start with an empty CARE dispensing store. Configure Odoo lots and units and run `python manage.py sync_odoo_inventory`. Purchases, receiving, warehouse transfers and vendor bills stay in Odoo.
+Follow the [dispensing store guide](../docs/inventory-care.md) before enabling stock sync. Review eligible stores across all facilities and run `python manage.py sync_odoo_inventory`. This connects empty dispensing stores and publishes active Product Knowledge with a base unit. Use `python manage.py sync_odoo_knowledge` to retry definitions alone. Configure purchasing packs and receive lots with expiry in Odoo. The next stock cycle creates the CARE Product per batch. In CARE, linked stores support internal transfers within the same facility. A dispatch holds stock locally until the receiving store accepts it. Once Odoo confirms the internal transfer, the next refresh makes those units available.
+
+The plug blocks user edits to batch identity, expiry and stock balances. It also blocks local purchasing and supplier receipts at connected stores. The protections run in CARE's model and API write paths. Limit direct database writes and ORM bulk operations to trusted maintenance code because they bypass Django signals.
 
 To seed existing CARE charge item definitions and their categories, preview `python manage.py sync_to_odoo categories --dry-run` and `python manage.py sync_to_odoo products --dry-run`. Run both commands in that order without `--dry-run` after review. Each active definition needs one base price. Conditional taxes remain pending for review. The worker retries unsent changes every minute. You can inspect `CatalogEntry` by kind, source UUID, revision, sent time, failure time and Odoo ID. Use the same imports to reconcile after bulk edits outside the normal save path.
 

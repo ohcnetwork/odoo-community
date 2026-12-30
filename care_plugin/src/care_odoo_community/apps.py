@@ -17,5 +17,6 @@ class OdooCommunityConfig(AppConfig):
             )
 
         import care_odoo_community.catalog  # noqa: F401
+        import care_odoo_community.inventory.knowledge  # noqa: F401
         import care_odoo_community.inventory.signals  # noqa: F401
         import care_odoo_community.signals  # noqa

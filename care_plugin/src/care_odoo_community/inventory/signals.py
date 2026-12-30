@@ -1,10 +1,10 @@
 """Join CARE's stock transactions, including order-level cancellations and patient returns."""
 
-from datetime import timedelta
 from decimal import Decimal
 from functools import partial
 
 from care.emr.models.inventory_item import InventoryItem
+from care.emr.models.location import FacilityLocation
 from care.emr.models.medication_dispense import MedicationDispense
 from care.emr.models.product import Product
 from care.emr.models.supply_delivery import DeliveryOrder, SupplyDelivery
@@ -12,58 +12,103 @@ from care.emr.models.supply_request import RequestOrder, SupplyRequest
 from care.emr.resources.medication.dispense.spec import MEDICATION_DISPENSE_CANCELLED_STATUSES
 from django.db import transaction
 from django.db.models import F
-from django.db.models.signals import pre_save
+from django.db.models.signals import pre_delete, pre_save
 from django.dispatch import receiver
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
 from care_odoo_community.inventory.tasks import send_stock_moves
-from care_odoo_community.models import OdooStock, StockMove
+from care_odoo_community.inventory.transfers import check_available, record_transfer, validate_transfer_route
+from care_odoo_community.models import OdooStock, OdooStore, StockMove
 from care_odoo_community.settings import plugin_settings
 
 Action = StockMove.Action
 
 
+def _managed_location(*ids):
+    # Mapping a store locks out native receipts even before the first snapshot.
+    # Existing installations may only have item-level mappings.
+    return OdooStore.objects.filter(pk__in=ids).exists() or OdooStock.objects.filter(item__location_id__in=ids).exists()
+
+
+def _changed(old, instance, *fields):
+    return any(getattr(old, field) != getattr(instance, field) for field in fields)
+
+
+@receiver(pre_save, sender=FacilityLocation)
+def preserve_store(sender, instance, raw=False, **kwargs):
+    if raw or not plugin_settings.CARE_ODOO_INVENTORY_SYNC or not instance.pk or not _managed_location(instance.pk):
+        return
+    old = FacilityLocation._base_manager.get(pk=instance.pk)
+    if _changed(
+        old, instance, "deleted", "external_id", "facility_id", "inventory_usage", "status", "parent_id", "mode"
+    ):
+        raise ValidationError("Cannot remove, move or repurpose a store managed by Odoo")
+
+
 @receiver(pre_save, sender=InventoryItem)
-def preserve_odoo_quantity(sender, instance, raw=False, **kwargs):
-    # CARE recomputes net_content from native deliveries after each dispense. For a
-    # managed row, the locked database balance already includes the outbox movement.
+def preserve_odoo_quantity(sender, instance, raw=False, update_fields=None, **kwargs):
     if raw or not plugin_settings.CARE_ODOO_INVENTORY_SYNC:
         return
-    stock = OdooStock.objects.select_related("item").filter(pk=instance.pk).first() if instance.pk else None
-    if stock:
+    old = InventoryItem._base_manager.filter(pk=instance.pk).first() if instance.pk else None
+    if not _managed_location(instance.location_id, old and old.location_id):
+        return
+    if not old:
+        # CARE initializes the empty destination before a transfer line is saved.
+        # New receipts and opening balances are created only by the snapshot importer.
         if (
-            instance.deleted
-            or instance.location_id != stock.item.location_id
-            or instance.product_id != stock.item.product_id
+            instance.net_content == 0
+            and not instance.deleted
+            and instance.status == "active"
+            and not instance.created_by_id
+            and transaction.get_connection().in_atomic_block
+            and OdooStore.objects.filter(pk=instance.location_id).exists()
+            and OdooStock.objects.filter(
+                item__product_id=instance.product_id,
+                item__location__facility_id=instance.location.facility_id,
+                item__location__odoostore__isnull=False,
+            ).exists()
         ):
-            raise ValidationError("Cannot remove or remap managed inventory")
-        instance.net_content = stock.item.net_content
-    elif instance.net_content and _managed_location(instance.location_id):
+            return
         raise ValidationError("Only Odoo can add inventory to this store")
+    if _changed(old, instance, "external_id", "deleted", "location_id", "product_id", "status"):
+        raise ValidationError("Cannot remove, deactivate or remap managed inventory")
+    # CARE's sync_inventory_item recomputes from native delivery history under
+    # InventoryItemLock. Our signal has already debited/credited the locked row.
+    if update_fields == {"net_content", "modified_date"} and transaction.get_connection().in_atomic_block:
+        instance.net_content = old.net_content
+    elif instance.net_content is None or Decimal(instance.net_content) != old.net_content:
+        raise ValidationError("Change managed inventory quantities in Odoo")
 
 
 @receiver(pre_save, sender=Product)
-def preserve_batch(sender, instance, raw=False, update_fields=None, **kwargs):
-    if raw or not instance.pk or not plugin_settings.CARE_ODOO_INVENTORY_SYNC:
+def preserve_batch(sender, instance, raw=False, **kwargs):
+    if raw or not plugin_settings.CARE_ODOO_INVENTORY_SYNC:
         return
-    if update_fields and update_fields.isdisjoint({"batch", "facility", "facility_id", "expiration_date", "deleted"}):
+    old = Product._base_manager.filter(pk=instance.pk).first() if instance.pk else None
+    if (not old or old.facility_id != instance.facility_id) and OdooStore.objects.filter(
+        location__facility_id=instance.facility_id
+    ).exists():
+        raise ValidationError("Create the product knowledge in CARE and receive its batches in Odoo")
+    if not old or not OdooStock.objects.filter(item__product_id=instance.pk).exists():
         return
-    old = Product.objects.filter(pk=instance.pk, inventoryitem__odoostock__isnull=False).first()
-    if not old:
-        return
-    expiry = Product._meta.get_field("expiration_date").get_prep_value(instance.expiration_date)
-    if (
-        instance.deleted
-        or instance.facility_id != old.facility_id
-        or (instance.batch or {}).get("lot_number") != (old.batch or {}).get("lot_number")
-        or (old.expiration_date and (not expiry or expiry > old.expiration_date))
+    # CARE's write spec can pass dates and prices as JSON strings.
+    if _changed(
+        old,
+        instance,
+        "external_id",
+        "deleted",
+        "facility_id",
+        "status",
+        "batch",
+        "product_type",
+        "product_knowledge_id",
+        "standard_pack_size",
+    ) or any(
+        Product._meta.get_field(field).get_prep_value(getattr(instance, field)) != getattr(old, field)
+        for field in ("expiration_date", "purchase_price")
     ):
-        raise ValidationError("Cannot change a managed batch or extend its expiry in CARE")
-
-
-def _managed_location(*location_ids):
-    return OdooStock.objects.filter(item__location_id__in=location_ids).exists()
+        raise ValidationError("Edit this managed batch in Odoo. Its billing charge can still be set in CARE")
 
 
 @receiver(pre_save, sender=DeliveryOrder)
@@ -72,15 +117,48 @@ def _managed_location(*location_ids):
 def prevent_native_purchase(sender, instance, raw=False, **kwargs):
     if raw or not plugin_settings.CARE_ODOO_INVENTORY_SYNC:
         return
+    old = sender._base_manager.filter(pk=instance.pk).first() if instance.pk else None
     order = instance.order if sender is SupplyRequest else instance
-    if sender is DeliveryOrder and instance.pk:
-        old = DeliveryOrder.objects.get(pk=instance.pk)
-        if (
-            old.patient_id != instance.patient_id or old.destination_id != instance.destination_id
-        ) and _managed_location(old.destination_id, instance.destination_id):
-            raise ValidationError("Cannot change the patient or store of a managed delivery order")
-    if order and not getattr(order, "patient_id", None) and _managed_location(order.origin_id, order.destination_id):
-        raise ValidationError("Manage purchases, receipts and transfers for this store in Odoo")
+    previous = old.order if old and sender is SupplyRequest else old
+    if not _managed_location(
+        order and order.origin_id,
+        order and order.destination_id,
+        previous and previous.origin_id,
+        previous and previous.destination_id,
+    ):
+        return
+    if not order or instance.deleted:
+        raise ValidationError("Cancel the linked order instead of deleting it")
+    if old and (
+        _changed(old, instance, "external_id", "deleted")
+        or (sender is SupplyRequest and _changed(old, instance, "order_id", "item_id"))
+        or (sender is DeliveryOrder and old.patient_id != instance.patient_id)
+        or _changed(previous, order, "origin_id", "destination_id", "supplier_id")
+    ):
+        raise ValidationError("Cannot remove or change the patient, supplier or stores of a managed order")
+    if sender is DeliveryOrder and order.patient_id and not order.origin_id and not order.supplier_id:
+        return
+    validate_transfer_route(order)
+    if sender is SupplyRequest and instance.item.facility_id not in (None, order.origin.facility_id):
+        raise ValidationError("Choose a product from this facility")
+
+
+@receiver(pre_delete, sender=MedicationDispense)
+@receiver(pre_delete, sender=SupplyDelivery)
+def preserve_movement_history(sender, instance, **kwargs):
+    if not plugin_settings.CARE_ODOO_INVENTORY_SYNC:
+        return
+    if sender is MedicationDispense:
+        managed = _managed_location(instance.item.location_id)
+    else:
+        order = instance.order
+        managed = _managed_location(
+            order and order.origin_id,
+            order and order.destination_id,
+            instance.supplied_inventory_item_id and instance.supplied_inventory_item.location_id,
+        )
+    if managed:
+        raise ValidationError("Cancel the managed stock movement instead of deleting its history")
 
 
 def _locked_stock(item_id):
@@ -88,7 +166,11 @@ def _locked_stock(item_id):
     # outside an atomic block cannot safely save both the event and its source.
     if not transaction.get_connection().in_atomic_block:
         raise ValidationError("Use a CARE stock transaction for managed inventory")
-    item = InventoryItem.objects.select_for_update(of=("self",)).select_related("location", "product").get(pk=item_id)
+    item = (
+        InventoryItem.objects.select_for_update(of=("self",))
+        .select_related("location", "product__product_knowledge")
+        .get(pk=item_id)
+    )
     stock = OdooStock.objects.filter(pk=item_id).first()
     if not stock:
         raise ValidationError("This inventory item is not linked to Odoo")
@@ -116,7 +198,7 @@ def _record_moves(stock, source_id, action, allocations):
 
 def _outstanding(stock, dispense_ids):
     """Remaining units per original dispense in issue order, including pending moves."""
-    moves = StockMove.objects.filter(stock=stock, dispense_id__in=dispense_ids).order_by("id")
+    moves = StockMove.objects.filter(stock=stock, destination=None, dispense_id__in=dispense_ids).order_by("id")
     result = {}
     for move in moves:
         sign = 1 if move.action in (Action.DISPENSE, Action.CANCEL_RETURN) else -1
@@ -125,32 +207,14 @@ def _outstanding(stock, dispense_ids):
 
 
 def _validate_dispense(stock, instance):
-    now = timezone.now()
-    max_age = timedelta(seconds=plugin_settings.CARE_ODOO_STOCK_MAX_AGE_SECONDS)
-    if not stock.synced_at or now - stock.synced_at > max_age:
-        raise ValidationError("Refresh stock from Odoo before dispensing")
     item = stock.item
-    if item.location_id != instance.location_id and instance.location_id not in item.location.parent_cache:
-        raise ValidationError("The selected item does not belong to this dispensing location")
-    product = item.product
     if (
-        item.location.facility_id != instance.encounter.facility_id
-        or item.location.facility_id != product.facility_id
-        or item.location.status != "active"
-        or item.location.deleted
-        or item.location.inventory_usage != "store"
-        or item.status != "active"
-        or product.status != "active"
-        or product.deleted
-        or (product.expiration_date and product.expiration_date <= now)
-    ):
-        raise ValidationError("This Odoo stock is unavailable for dispensing")
-    pending = StockMove.objects.filter(stock=stock, sent_at=None)
-    if pending.filter(failed_at__isnull=False).exists():
-        raise ValidationError("Resolve failed Odoo stock movements before dispensing")
-    credits = pending.filter(action__in=[Action.CANCEL, Action.RETURN]).values_list("quantity", flat=True)
-    if item.net_content - sum(credits) < instance.quantity:
-        raise ValidationError("Wait for Odoo to confirm returned stock before dispensing")
+        item.location_id != instance.location_id and instance.location_id not in item.location.parent_cache
+    ) or item.location.facility_id != instance.encounter.facility_id:
+        raise ValidationError("The selected item does not belong to this dispensing location")
+    if instance.encounter.patient_id != instance.patient_id:
+        raise ValidationError("The dispense and encounter must belong to the same patient")
+    check_available(stock, instance.quantity)
 
 
 @receiver(pre_save, sender=MedicationDispense)
@@ -160,8 +224,12 @@ def record_dispense(sender, instance, raw=False, update_fields=None, **kwargs):
     if update_fields and update_fields <= {"charge_item", "modified_date", "updated_by"}:
         return
     previous = MedicationDispense.objects.select_related("item").get(pk=instance.pk) if instance.pk else None
-    if not _managed_location(instance.item_id and instance.item.location_id, previous and previous.item.location_id):
+    if not _managed_location(
+        instance.location_id, instance.item_id and instance.item.location_id, previous and previous.item.location_id
+    ):
         return
+    if instance.deleted or not instance.item_id:
+        raise ValidationError("Cancel the linked dispense instead of deleting its stock history")
     # CARE write specs serialize decimal values to strings before Django's field conversion.
     instance.quantity = Decimal(instance.quantity)
     if previous and (
@@ -169,13 +237,16 @@ def record_dispense(sender, instance, raw=False, update_fields=None, **kwargs):
         or previous.quantity != instance.quantity
         or previous.location_id != instance.location_id
         or previous.patient_id != instance.patient_id
+        or previous.encounter_id != instance.encounter_id
         or previous.external_id != instance.external_id
     ):
-        raise ValidationError("Cancel and recreate a dispense to change its item, patient, location or quantity")
-    if update_fields and update_fields.isdisjoint({"status", "deleted"}):
+        raise ValidationError(
+            "Cancel and recreate a dispense to change its item, patient, encounter, location or quantity"
+        )
+    if update_fields and "status" not in update_fields:
         return
     stock = _locked_stock(instance.item_id)
-    cancelled = instance.deleted or instance.status in MEDICATION_DISPENSE_CANCELLED_STATUSES
+    cancelled = instance.status in MEDICATION_DISPENSE_CANCELLED_STATUSES
     if previous:
         if previous.status in MEDICATION_DISPENSE_CANCELLED_STATUSES:
             if not cancelled:
@@ -212,26 +283,41 @@ def _allocate_return(stock, delivery):
 
 
 @receiver(pre_save, sender=SupplyDelivery)
-def record_patient_return(sender, instance, raw=False, update_fields=None, **kwargs):
+def record_delivery(sender, instance, raw=False, update_fields=None, **kwargs):
     if raw or not plugin_settings.CARE_ODOO_INVENTORY_SYNC:
         return
     order = instance.order
     source = instance.supplied_inventory_item
-    previous = SupplyDelivery.objects.select_related("order").get(pk=instance.pk) if instance.pk else None
+    previous = (
+        SupplyDelivery.objects.select_related("order", "supplied_inventory_item").get(pk=instance.pk)
+        if instance.pk
+        else None
+    )
     if not _managed_location(
         order and order.origin_id,
         order and order.destination_id,
         source and source.location_id,
         previous and previous.order and previous.order.destination_id,
+        previous and previous.order and previous.order.origin_id,
+        previous and previous.supplied_inventory_item and previous.supplied_inventory_item.location_id,
     ):
         return
-    if not order or not order.patient_id or order.origin_id:
-        raise ValidationError("Manage receipts and transfers for this store in Odoo")
+    # Never route a movement using unsaved edits to a cached order object.
+    order = DeliveryOrder.objects.select_related("origin", "destination").filter(pk=instance.order_id).first()
+    if not order or order.supplier_id or (previous and previous.order_id != order.pk):
+        raise ValidationError("Manage receipts in Odoo. Do not change a managed delivery's order")
+    instance.order = order
+    if instance.deleted:
+        raise ValidationError("Cancel the linked delivery instead of deleting its stock history")
+    if instance.supplied_item_quantity is None:
+        raise ValidationError("A delivery quantity is required")
+    instance.supplied_item_quantity = Decimal(instance.supplied_item_quantity)
+    if order.origin_id:
+        return record_transfer(instance, previous, order, update_fields)
+    if not order.patient_id:
+        raise ValidationError("Manage receipts for this store in Odoo")
     if not source or source.location_id != order.destination_id or source.product_id != instance.supplied_item_id:
         raise ValidationError("Return the same product to its original dispensing store")
-    if instance.supplied_item_quantity is None:
-        raise ValidationError("Return quantity is required")
-    instance.supplied_item_quantity = Decimal(instance.supplied_item_quantity)
     if previous and (
         previous.order_id != instance.order_id
         or previous.external_id != instance.external_id
@@ -239,7 +325,7 @@ def record_patient_return(sender, instance, raw=False, update_fields=None, **kwa
         or previous.supplied_item_quantity != instance.supplied_item_quantity
     ):
         raise ValidationError("Cancel and recreate a return to change the batch, order or quantity")
-    completed = instance.status == "completed" and not instance.deleted
+    completed = instance.status == "completed"
     if completed and instance.supplied_item_condition != "normal":
         raise ValidationError("Confirm usable condition before restocking. Do not return damaged stock")
     if previous and previous.status in ("abandoned", "entered_in_error") and instance.status != previous.status:
@@ -248,9 +334,11 @@ def record_patient_return(sender, instance, raw=False, update_fields=None, **kwa
         raise ValidationError("Cannot reopen a completed patient return")
     if completed == bool(previous and previous.status == "completed"):
         return
-    if update_fields and update_fields.isdisjoint({"status", "deleted"}):
+    if update_fields and "status" not in update_fields:
         return
     stock = _locked_stock(source.pk)
+    if stock.item.location_id != order.destination_id or stock.item.product_id != instance.supplied_item_id:
+        raise ValidationError("Return the same product to its original dispensing store")
     if completed:
         allocations = _allocate_return(stock, instance)
         action = Action.RETURN

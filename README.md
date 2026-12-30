@@ -1,15 +1,19 @@
 # CARE for Odoo Community 20
 
-Use Odoo for procurement, receipts, warehouse operations and accounting. Use [CARE](https://github.com/ohcnetwork/care) for clinical care and dispensing. The companion [CARE plugin](care_plugin) connects the two servers. For a paired deployment, set `CARE_ODOO_PAIRED=true` in CARE after configuring the [connection, catalog and inventory](docs/community.md#run-care-and-odoo-together). Set **Settings → CARE → CARE web address** in Odoo to the staff-facing CARE site.
+Maintain Product Knowledge in [CARE](https://github.com/ohcnetwork/care). Purchase and receive stock in Odoo. Dispense to patients and transfer batches between stores in CARE. The companion [CARE plugin](care_plugin) connects the two servers. For a paired deployment, set `CARE_ODOO_PAIRED=true` in CARE after configuring the [connection, catalog and inventory](docs/community.md#run-care-and-odoo-together). Set **Settings → CARE → CARE web address** in Odoo to the staff-facing CARE site.
 
 The Compose setup includes [CARE Theme](care_theme/README.rst). Its app launcher, colours, typography and sign-in layout use the CARE design system. Odoo manages accounts, authentication and menu permissions. Select the CARE logo to return home.
+
+For [pharmacy setup](docs/inventory-care.md), run `python manage.py sync_odoo_inventory` after enabling inventory sync. The plugin creates stock products and receiving destinations for eligible CARE stores. In Odoo **Purchase**, choose the CARE destination under **Deliver To**, enter the lot and expiry and validate the receipt. The next sync creates the CARE batch. Two strips of ten tablets become 20 loose tablets. No product or lot IDs need to be copied.
 
 Open an Odoo invoice or payment and choose **Open in CARE** to see the original document. **View billing account** opens the matching account. Staff can search by the CARE invoice number, payment reference or UUID. Patients, catalog entries and dispensing movements have links to their corresponding CARE records.
 
 | Workflow | Source of truth | What crosses the connection |
 | --- | --- | --- |
-| Purchase orders, vendor bills, receipts and supplier returns | Odoo | Only the effect on available stock |
-| Transfers, reservations and stock counts | Odoo | Available whole units per mapped store, variant and lot, including zero balances |
+| Product Knowledge | CARE | One lot-tracked stock variant for each active definition, with its facility and dispensing unit |
+| Purchase orders, receipts and supplier returns | Odoo | Batch, expiry and available loose units on each dispensing shelf |
+| Warehouse operations, reservations and counts | Odoo | Available whole units per store and lot, including zero balances |
+| Store-to-store deliveries | CARE | Hold at dispatch, one internal Odoo movement at receipt, destination credit on confirmed sync |
 | Dispenses and usable patient returns | CARE | One stock movement per issue, return allocation or reversal, keyed by a stable event ID |
 | Service catalog | CARE | Service definitions, prices, categories, retirement and reactivation. Odoo uses service products for billing |
 | Patient billing | CARE | Issued invoices, credit notes, completed patient payments, advances, refunds and cancellations. Odoo retains its own accounting references |
@@ -23,7 +27,7 @@ Open an Odoo invoice or payment and choose **Open in CARE** to see the original 
 | --- | --- |
 | [care_theme](care_theme/README.rst) | CARE sign-in, home screen, app search, navigation and backend styling |
 | [care_connector](care_connector/README.rst) | Company-scoped service authentication, service catalog, customer accounting and payment routes |
-| [care_inventory](care_inventory/README.rst) | Dispensing locations, product and lot mappings, stock availability and movement history |
+| [care_inventory](care_inventory/README.rst) | Automatic store and batch setup, product units, stock availability, transfers and dispensing history |
 | [care_l10n_in](care_l10n_in) | Optional India localization using Odoo's Indian chart, GST, HSN/SAC, PAN and UPI |
 | [account_discounts](account_discounts) | Optional discount group reporting |
 | [cash_denomination](cash_denomination) and [cash_screens](cash_screens) | Optional cashier sessions and transfers in the company currency |

@@ -1,77 +1,142 @@
 # Connect a CARE dispensing store to Odoo
 
-Use one Odoo database and one service user's default company per CARE plugin configuration. The company may supply several CARE facilities. Reserve each mapped Odoo internal location for dispensing. Odoo handles purchases, supplier receipts, transfers, adjustments, reservations and supplier returns. CARE records clinical dispenses and patient returns.
+Create the **Product Knowledge** and dispensing store in CARE. Buy and receive stock in Odoo. The next inventory sync creates the CARE **Product** for the received lot and updates the quantity available at each store. New stores, products and batches require no manual UUID entry.
+
+| Task | Where to perform it |
+| --- | --- |
+| Define a medicine or consumable, its base unit and facility scope | CARE Product Knowledge |
+| Configure suppliers, pack conversions, purchases, receipts, reservations, adjustments and supplier returns | Odoo |
+| Dispense to a patient, accept a usable patient return or cancel an issue | CARE |
+| Move stock between two linked stores in one facility | Start in CARE or complete an internal transfer in Odoo. Record the movement in one system only |
+| Replenish a store from a warehouse | Odoo internal transfer to the exact dispensing shelf |
+| Set the charge for a batch | CARE Product → Charge Item Definition |
 
 ## Before connecting
 
-1. Install `care_inventory` in Odoo. Give the integration user CARE integration and Inventory user access in the company that holds stock. Use an inventory administrator for mapping.
-2. In CARE, choose an active location with inventory usage **Store**. Use a dedicated empty store or finish outstanding orders and reconcile existing CARE balances to zero before cutover. A store becomes Odoo-managed when its first batch is imported. Other stores retain native CARE behavior.
-3. For each batch, identify its existing, active CARE **Product** and its facility. A Product Knowledge record identifies a type of medicine. The Product identifies the actual batch. Use the Product UUID, distinct from the charge item definition and Product Knowledge UUIDs. Keep the appropriate dispensing charge item definition on the Product. Optional billing sync records that charge as a service in Odoo. Only the inventory movement changes stock.
-4. Under **CARE Pharmacy → Dispensing locations**, map the CARE facility and store UUIDs to a company-owned internal location. In **Products and lots**, map each CARE Product UUID to one storable variant and its exact lot, and select every dispensing location for that batch. The lot number must match CARE's batch exactly. For an untracked variant leave the lot blank on both sides. Serial numbers are unsupported.
-5. Confirm that one Odoo stock unit equals one CARE dispensing unit. Configure purchase packs and conversions in Odoo. CARE shows only available whole units, rounded down. Stock in other bins, child locations, packages, consignment or existing reservations is unavailable to this integration.
+1. Pair one CARE installation with one Odoo database and one service user's default company. That company may serve multiple CARE facilities. Check [upgrade steps](upgrade.md) before changing a live installation.
+2. Install **CARE Connector** and **CARE Pharmacy Inventory** in Odoo Community 20. Grant the service user **CARE integration** and **Inventory / User** in the stock company. Enable **Storage Locations**, **Units of Measure & Packagings**, **Lots & Serial Numbers** and **Expiration Dates** in Inventory settings. The Compose bootstrap configures these features.
+3. In **Settings → CARE**, set the staff-facing **CARE web address**. If the company has multiple warehouses, select its **Receiving warehouse**. With one active warehouse Odoo can choose it automatically. This setting determines where Odoo creates new shelves.
+4. Review **all facilities** before enabling sync. Each pass connects every active CARE location with inventory usage **Store** in a non-deleted facility, except stores with a nonzero native balance or an open request or delivery order. Resolve those orders and reconcile physical stock before cutover. Skipped stores are reconsidered on later passes.
+5. Create active Product Knowledge records in CARE. Set the correct product type, facility scope and base unit, including the coding system and code. Use a global definition for a product shared across facilities. A facility-specific definition supplies only that facility.
 
-### Open a record in CARE
-
-Set **Settings → CARE → CARE web address** for each Odoo company. Use the staff web app address, such as `https://care.example.org`. Leave it empty to hide the links. Staff sign in to CARE with their own accounts and need permission to view the destination.
-
-Use **Open in CARE** from the following Odoo screens.
-
-| Odoo screen | CARE destination |
-| --- | --- |
-| Dispensing locations | The location’s inventory summary |
-| Products and lots | The mapped batch’s Product record |
-| Dispensing history or the linked stock move | The dispense order for an issue or cancellation, or the return order for a patient return or reversal |
-
-Open a return in **Dispensing history** to see the original dispense as well. A return that spans several dispenses has one entry per allocation, all linked to the same return order. Older events without a return order ID link to the original dispense. CARE resolves the dispense to its current order. A historical dispense without an order has no order page in CARE. The optional **CARE order** column in the stock moves list is hidden by default.
-
-For an existing deployment, upgrade the Odoo `care_connector` and `care_inventory` modules before updating CARE workers. Older Odoo versions reject the additional return order field.
-
-### Review a new receipt
-
-After receiving or transferring a new lot, open **CARE Pharmacy → Dispensing locations → Unmapped stock** as an inventory administrator. Review the shelf, product, lot and reservations. Choose **Link to CARE** to prefill the mapping. Confirm the dispensing unit and the CARE Product UUID before saving. If the batch is already linked at this facility, open the existing mapping and add the shelf to its dispensing locations. The review action leaves all stock quantities unchanged. Suspended links remain mapped and continue reporting zero.
+**Plan the switch at facility level.** A connected store blocks CARE supplier receipts even before its first lot arrives. Once a facility has a connected store, create new batches through Odoo for that facility. An unconnected store can still use native CARE orders for existing products. Do not move stock between a native and a connected store through CARE.
 
 ## Start synchronization
 
-Enable `CARE_ODOO_INVENTORY_SYNC=true` on CARE web, worker and Beat processes. Use the same connection settings on all of them. While stock work is paused, apply migrations and check the first import.
+Install the [CARE server plugin](../care_plugin/README.md). Set `CARE_ODOO_INVENTORY_SYNC=true` for inventory alone, or `CARE_ODOO_PAIRED=true` for inventory, service catalog and billing together. An explicit inventory flag overrides paired mode. Use the same configuration on CARE web, workers and Beat. Pause stock activity during the first reconciliation.
 
 ```bash
 python manage.py migrate
 python manage.py sync_odoo_inventory
+python manage.py check_odoo_sync
 ```
 
-Start the CARE Celery workers and one Beat scheduler. Every minute the plugin retries pending movements, then fetches a complete stock snapshot. The command above also runs this cycle on demand. The default `CARE_ODOO_STOCK_MAX_AGE_SECONDS=300` blocks new dispenses when the last accepted snapshot is more than five minutes old. Set a positive limit above the normal refresh interval.
+Check the reported counts for connected and skipped stores, published definitions, sent moves and refreshed stock. Verify the expected destinations under **CARE Pharmacy → Dispensing locations**. Each new store gets its own internal shelf and receipt operation. The **Deliver to** column identifies the operation. An existing store mapping keeps its original shelf.
 
-Odoo supplies expiry timestamps when present. A missing Odoo expiry leaves the CARE date in place. Expired or suspended stock and mappings missing from a complete response have zero usable stock. Invalid snapshots are rejected together. A source with no mappings sends an empty list. Check that the command refreshed the expected number of batches and locations before resuming dispensing.
+In **CARE Pharmacy → Product Knowledge**, open the Odoo product's **CARE** tab and verify **One stock unit**, product type, facility and active status. Each active Product Knowledge definition produces one lot-tracked stock variant. The inventory sync also finds existing definitions and missed edits. Use `python manage.py sync_odoo_knowledge` to publish definitions alone. `sync_to_odoo products` handles billable services separately.
+
+Run CARE workers and one Celery Beat scheduler. Every minute the inventory task checks stores and Product Knowledge, retries stock movements and requests a complete stock snapshot. Run `sync_odoo_inventory` for the same cycle on demand. A successful empty-store setup can have zero batches.
+
+## Purchase and receive a lot
+
+1. In Odoo **Purchase**, select the synchronized stock product. Check its **CARE** tab if names are similar. Keep one stock unit equal to one CARE dispensing unit. Configure the supplier's purchase pack in Odoo, for example one strip of ten tablets.
+2. On the purchase order, select the matching **CARE · …** receipt operation under **Deliver To**. Confirm the order. For central receiving or inspection, use the warehouse's normal receipt process and then transfer approved units to the exact CARE shelf in Odoo.
+3. On receipt, check the actual quantity, enter the manufacturer's lot number and expiry for each batch, then validate. Confirm the final destination and unpack physical Odoo packages at the dispensing shelf. A purchase order alone adds no available stock.
+4. After the next sync, check **CARE Pharmacy → Products and lots** and the store's CARE inventory summary. The connector reuses the same CARE Product for subsequent receipts of that variant and lot in the facility. Stock at a second shelf gets its own balance for the same batch.
+5. For billable dispensing, assign the appropriate Charge Item Definition on the CARE Product. The stock import supplies no selling price or charge. A billing service and a stock variant have separate purposes. Posting an invoice does not issue inventory again.
+
+### What CARE can dispense
+
+- Only loose, company-owned stock on the exact shelf counts. Odoo subtracts reservations. Consignment, stock in physical packages and quantities in other bins or child locations are excluded. CARE rounds available quantities down to whole units.
+- Automatically linked batches require an active product and definition, an eligible store and a future expiry. A missing or elapsed expiry makes the lot unavailable. Verify the printed expiry in Odoo even when a default is shown.
+- Suspended stores or batches report zero. A complete snapshot also removes availability for previously managed items it no longer contains. A conflicting facility, unit, duplicate batch or lot mismatch rejects the snapshot together. The last accepted balance eventually becomes stale.
+- New dispenses and transfer dispatches require fresh stock. `CARE_ODOO_STOCK_MAX_AGE_SECONDS` defaults to 300 seconds. Keep it above the normal refresh interval. Failed movements block further issues against the affected balances. Unconfirmed return credits cannot fund another issue.
+
+Use CARE to rename or retire a definition. Retirement preserves the Odoo variant and history. The facility, product type, base unit system and code of a synchronized definition are fixed. A different unit requires a separate definition. Keep linked stores and lots in place. Use Odoo to correct stock or expiry, and suspend a link when dispensing must stop. CARE rejects direct changes to managed balances and batch identity.
+
+## Internal transfers in CARE
+
+Use two distinct, active, connected stores in the same facility. For movements outside that route, use Odoo. Avoid competing Odoo withdrawals while a CARE delivery is in transit.
+
+| Stage | Effect on availability |
+| --- | --- |
+| Request | Request the matching Product Knowledge from the supplying store. A request alone moves no stock |
+| Dispatch | In the source store's **Internal Transfers → To Dispatch**, select the actual batch and a whole-unit quantity. The in-progress delivery reduces the source balance in CARE. This local hold creates no Odoo reservation |
+| Receive | In the destination's **To Receive**, accept usable stock in normal condition. Completion queues one Odoo internal move per delivery line. The destination receives credit only after Odoo confirms the movement and CARE refreshes its snapshot |
+| Cancel before receipt | CARE releases the hold without an Odoo movement. If Odoo reported less than the held quantity, reconcile the shortage and refresh first |
+| Reverse after receipt | Wait for confirmation and a fresh destination snapshot. The full quantity must still be available in the original batch. Reversal debits the receiving store and queues the reverse Odoo move. The original store regains availability on refresh |
+
+Cancel and recreate a line to change its route, quantity or batch. Resolve damaged goods in Odoo. A delivery that already generated an internal movement must never be entered again as a separate Odoo transfer.
+
+## Dispensing and patient returns
+
+CARE deducts stock on the first non-cancelled dispense, including preparation. Completing preparation does not issue it again. To correct the patient, batch, location or quantity, cancel and recreate the dispense.
+
+Return only usable units in normal condition to the original store for the same patient and batch. CARE allocates each completed return to outstanding completed dispenses, oldest first. A return spanning several dispenses generates one movement per allocation. Reversals reuse those allocations. Reverse any patient returns before cancelling the original issue. Reconcile pre-cutover returns separately. Follow local policy for quarantine and disposal.
+
+### Open a record in CARE
+
+With the company's **CARE web address** configured, use **Open in CARE** in Odoo. Staff sign in with their own CARE permissions.
+
+| Odoo screen | CARE destination |
+| --- | --- |
+| Dispensing locations | Location inventory summary |
+| Products and lots | CARE Product for the batch |
+| Product Knowledge, for a facility definition | CARE clinical definition |
+| Dispensing history, Store transfers or the linked stock move | Dispense order, patient return order or internal dispatch delivery |
+
+A return in **Dispensing history** also links to its original dispense. Older events without a return order ID link to the dispense. An orderless historical dispense has no order page. The **CARE order** column on stock moves is optional.
 
 ## Acceptance check
 
-1. Receive ten units against an Odoo purchase and transfer six to the mapped shelf. Run the sync command and check that CARE has six. Reserve two in Odoo and repeat. CARE should show four.
-2. Dispense two in CARE. Confirm that the balance drops to two, the committed dispense has one matching Odoo stock movement, and a second sync leaves the balance unchanged.
-3. Return one usable unit to the original CARE store for that patient and batch. After sync the balance should be three. Reverse that return before cancelling the original dispense. Verify that the linked movements restore the original four units.
-4. Transfer the remaining available stock out of the shelf in Odoo. Confirm zero availability in CARE and verify that a native purchase or transfer to the managed store is rejected.
+Use fictional data, two empty connected stores in one facility and a new definition. Run `sync_odoo_inventory` after each stock change or wait for the scheduled refresh.
+
+1. Receive two strips of ten in Odoo. Verify twenty loose units in the first CARE store. Reserve two in Odoo and verify eighteen. Release the reservation and verify twenty.
+2. Dispatch three in CARE. Check seventeen at the source and zero at the destination. Complete receipt. Confirm one Odoo movement for that line and three at the destination after refresh. Repeat sync and verify both balances stay unchanged.
+3. Reverse the unspent transfer after confirmation. Confirm twenty and zero. Dispense four in CARE. Verify sixteen units and a single Odoo issue.
+4. Return one usable unit and verify seventeen. Reverse the return and cancel the issue. Check that both systems show twenty. Suspend the batch and confirm zero available after refresh.
+5. Check that CARE rejects a supplier receipt at the linked store. Run `python manage.py check_odoo_sync --json` and verify the expected company, empty queues and fresh stock. Compare physical counts by shelf and lot before reopening.
 
 ## Reconciliation and recovery
 
-CARE consumes inventory when a dispense first enters any non-cancelled status, including preparation. Finishing preparation does not issue stock twice. Cancelling restores the original issue. CARE patient returns specify a patient and batch. The plugin allocates completed return lines to that patient's completed, outstanding dispenses at that store, oldest first. Partial and multiple returns are supported. A return spanning issues generates one movement per allocation. Reversing the return reuses the exact allocations. Resolve historical returns from before cutover separately. Only returns marked in normal condition can replenish stock. Follow local policy for quarantine and disposal of items unsuitable for dispensing.
+CARE saves outgoing movements in the same database transaction as the clinical change. Workers send them after commit. The two systems update asynchronously. A failed movement blocks later movements on the affected stock, including both sides of a transfer. An unacknowledged movement prevents a snapshot from overwriting those balances. The inventory API uses store, product and event identifiers without patient identifiers.
 
-Each CARE stock change is saved with its outgoing movement in the same database transaction. The worker runs after commit. A rollback saves neither. CARE sends movement and dispense identifiers, the return order UUID when available, quantity, and facility, store and Product UUIDs. The inventory API receives no patient identifiers. Retried events keep their identifiers. Preserve the `StockMove` history for future reversals.
-
-Synchronization is asynchronous. There is no cross-system transaction or real-time stock reservation. Avoid competing withdrawals at dispensing locations. A failed movement blocks subsequent movements of that item and further dispensing until resolved. Pending credits cannot fund another dispense. A stale or concurrent snapshot cannot overwrite an unacknowledged issue.
-
-When the command reports pending moves, check the worker logs for the local stock movement ID. Inspect pending rows in the CARE Django shell.
+If a store is skipped, check its native balances and unfinished orders. If a new product is missing, verify the unit system and code in CARE, the product's facility scope, the exact receipt destination, lot and expiry. A retired or draft definition that was never exported creates no Odoo variant. Correct incomplete records and rerun sync. Use the CARE Django shell to identify failed records without logging payloads.
 
 ```python
-from care_odoo_community.models import StockMove
+from care_odoo_community.models import KnowledgeEntry, StockMove
 
+for entry in KnowledgeEntry.objects.filter(sent_at=None):
+    print(entry.source_id, entry.revision, entry.failed_at)
 for move in StockMove.objects.filter(sent_at=None).order_by("id"):
-    print(move.pk, move.event_id, move.stock_id, move.quantity, move.created_at, move.failed_at)
+    print(move.pk, move.event_id, move.stock_id, move.destination_id, move.quantity, move.failed_at)
 ```
 
-Look up the event under **CARE Pharmacy → Dispensing history**. Verify the service user's company, permissions, mapping, lot, unreserved quantity and network. Reconcile discrepancies against physical stock in Odoo and rerun the command. Never mark a move sent by hand or repost a failed issue under a different ID. Before disabling the integration, suspend the Odoo mappings, drain pending movements, confirm zero CARE availability, and plan a separate native stock cutover. Turning off the plugin does not create a native CARE delivery history.
+Find the event under **CARE Pharmacy → Dispensing history** or **Store transfers**. Check the worker log, permissions, exact batch, reservations and network. Reconcile physical discrepancies in Odoo and rerun the sync command. Keep the same event ID on retry. Never mark an event sent by hand. Preserve the movement history and Product Knowledge revisions for recovery. Before disabling the integration, pause writes, resolve open transfers, drain movements, suspend the Odoo links, verify zero availability in CARE and plan a separate native cutover. Disabling the plugin cannot reconstruct CARE's native delivery history.
+
+## Existing explicit mappings
+
+Existing location and batch links remain valid. A reused shelf may lack a dedicated **Deliver To** operation. Use an Odoo internal transfer to that shelf. Verify legacy product units and lots against the original CARE Product. An untracked legacy variant has no lot on either side. Serial numbers are unsupported. A missing legacy expiry leaves the existing CARE expiry in place.
+
+For an existing product outside the automatic flow, an inventory administrator can review **CARE Pharmacy → Dispensing locations → Unmapped stock**. **Link to CARE** opens the legacy mapping. Verify the exact facility, CARE Product UUID, variant and lot before saving. If the batch is already linked, add the shelf to the existing mapping. This action changes no stock. For automatically synchronized products, receipt or transfer creates the link. The importer refuses to merge a different CARE Product by matching lot text alone. Reconcile duplicate historical lots before receiving new stock.
+
+## Test automatic receiving and internal transfers locally
+
+Use two disposable databases on the same development machine. This test creates purchase orders and stock movements in Odoo. The CARE test records roll back. Use a **fresh** local Odoo database named `careverified` with CARE Pharmacy Inventory installed, one warehouse and the inventory features above. Use the same local Odoo executable, add-ons path, user and settings file for the shell and HTTP server. The shell must be able to connect to that database independently of the CARE service account.
+
+Run the Odoo HTTP server with that database. On the CARE side, install the matching plug, supply its test credentials, and set the port to the local server. Point `ODOO_BIN` to the absolute path of that Odoo executable or a wrapper which includes its configuration. From the CARE checkout, with `ODOO_COMMUNITY` pointing to the root of this repository, run
+
+```bash
+export CARE_ODOO_HOST=127.0.0.1 CARE_ODOO_PROTOCOL=http CARE_ODOO_DATABASE=careverified
+export CARE_ODOO_INVENTORY_SYNC=true CARE_ODOO_BILLING_SYNC=false CARE_ODOO_AUTO_E2E=1
+PYTHONPATH="$ODOO_COMMUNITY/tests:$PYTHONPATH" python manage.py test automatic_supply
+```
+
+The test publishes a definition and two stores, runs the [Odoo receipt fixture](../tests/receive_packs.py) for two strips of ten, and checks the new lot, expiry and 20 loose units. It exercises dispatch, a refresh during the hold, receipt, repeated delivery of the same event, transfer reversal, dispensing and cancellation through CARE. It leaves the test lot with 20 units in Odoo.
 
 ## Run the optional HTTP integration test
 
-This writes a real purchase receipt and stock movements. Use a disposable local Odoo instance with its database filter restricted to `livestock`. Supply the same test-only `CARE_ODOO_USERNAME` and `CARE_ODOO_PASSWORD` in both shells. From the add-ons repository, with the add-ons path configured, run the following once.
+This test uses an existing explicit mapping and writes a real purchase receipt and stock movements. Use the [acceptance check](#acceptance-check) above to verify automatic setup. Use a disposable local Odoo instance with its database filter restricted to `livestock`. Supply the same test-only `CARE_ODOO_USERNAME` and `CARE_ODOO_PASSWORD` in both shells. From the add-ons repository, with the add-ons path configured, run the following once.
 
 ```bash
 odoo -d livestock -i care_inventory --stop-after-init

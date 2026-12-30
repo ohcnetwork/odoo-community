@@ -9,11 +9,13 @@ from care.emr.models.location import FacilityLocation
 from care.emr.models.product import Product
 from care.emr.models.supply_delivery import SupplyDelivery
 from django.db import transaction
-from django.db.models import Case, F, OuterRef, Q, Subquery, When
+from django.db.models import Case, F, OuterRef, Q, Subquery, Sum, When
 from django.utils import timezone
 from pydantic import AwareDatetime, BaseModel, Field, ValidationError
 
 from care_odoo_community.connector.connector import OdooConnectionError, OdooConnector, OdooError
+from care_odoo_community.inventory.knowledge import sync_knowledge
+from care_odoo_community.inventory.provisioning import receive_products, sync_stores
 from care_odoo_community.models import OdooStock, StockMove
 
 logger = logging.getLogger(__name__)
@@ -26,6 +28,11 @@ class StockLine(BaseModel):
     quantity: Decimal = Field(ge=0, max_digits=20, decimal_places=6)
     lot_number: str | None
     expiration_date: AwareDatetime | None
+    knowledge_id: UUID | None = None
+    odoo_product_id: int | None = Field(default=None, gt=0, strict=True)
+    odoo_location_id: int | None = Field(default=None, gt=0, strict=True)
+    unit_system: str | None = None
+    unit_code: str | None = None
 
 
 class Snapshot(BaseModel):
@@ -36,7 +43,10 @@ def flush_moves(stock_id=None):
     """A failed move blocks later moves of that item. Concurrent retries use the same Odoo event ID."""
     moves = StockMove.objects.filter(sent_at=None)
     if stock_id is not None:
-        moves = moves.filter(stock_id=stock_id)
+        # A transfer touches two balances. Preserve event ordering on both even when a
+        # post-commit task wakes up for just one side.
+        if not moves.filter(destination__isnull=False).exists():
+            moves = moves.filter(stock_id=stock_id)
     # A return can span multiple dispenses. Resolve its order once per allocation in the
     # existing outbox query. Never send patient identifiers or guess a URL from a line ID.
     order = SupplyDelivery.objects.filter(
@@ -46,7 +56,7 @@ def flush_moves(stock_id=None):
         order__patient__isnull=False,
     ).values("order__external_id")
     moves = (
-        moves.select_related("stock__item__location__facility", "stock__item__product")
+        moves.select_related("stock__item__location__facility", "stock__item__product", "destination__item__location")
         .annotate(
             return_order_id=Case(
                 When(action__in=(StockMove.Action.RETURN, StockMove.Action.CANCEL_RETURN), then=Subquery(order))
@@ -57,19 +67,27 @@ def flush_moves(stock_id=None):
     blocked = set()
     sent = 0
     for move in moves.iterator(chunk_size=100):
-        if move.stock_id in blocked:
+        affected = {move.stock_id}
+        if move.destination_id:
+            affected.add(move.destination_id)
+        if affected & blocked:
+            blocked.update(affected)
             continue
         item = move.stock.item
         payload = {
             "event_id": move.event_id,
-            "dispense_id": str(move.dispense_id),
             "facility_id": str(item.location.facility.external_id),
             "location_id": str(item.location.external_id),
             "product_id": str(item.product.external_id),
             "quantity": format(move.quantity, "f"),
         }
-        if move.return_order_id:
-            payload["return_order_id"] = str(move.return_order_id)
+        if move.destination_id:
+            payload["destination_id"] = str(move.destination.item.location.external_id)
+            payload["order_id"] = str(move.order_id)
+        else:
+            payload["dispense_id"] = str(move.dispense_id)
+            if move.return_order_id:
+                payload["return_order_id"] = str(move.return_order_id)
         try:
             response = OdooConnector.call_api("api/care/inventory/move", payload)
             if not isinstance(response, dict) or response.get("event_id") != move.event_id:
@@ -79,7 +97,7 @@ def flush_moves(stock_id=None):
             logger.error("Odoo stock movement %s remains pending", move.pk)
             if isinstance(exc, OdooConnectionError):
                 raise
-            blocked.add(move.stock_id)
+            blocked.update(affected)
             continue
         sent += StockMove.objects.filter(pk=move.pk, sent_at=None).update(sent_at=timezone.now(), failed_at=None)
     return sent
@@ -92,8 +110,10 @@ def _resolve_stock(lines):
         .in_bulk({line.location_id for line in lines}, field_name="external_id")
     )
     products = Product.objects.in_bulk({line.product_id for line in lines}, field_name="external_id")
+    unavailable = receive_products(lines, locations, products)
     quantities = {}
     expirations = {}
+    imported = {line.product_id for line in lines if line.knowledge_id}
     now = timezone.now()
     for line in lines:
         location = locations.get(line.location_id)
@@ -114,13 +134,15 @@ def _resolve_stock(lines):
             raise OdooError(f"Conflicting batch expiry for CARE product {line.product_id}")
         expiry = line.expiration_date or product.expiration_date
         # CARE dispenses whole units. A partial unit must never be rounded up.
-        available = product.status == "active" and (not expiry or expiry > now)
+        available = (
+            product.status == "active" and product.external_id not in unavailable and (not expiry or expiry > now)
+        )
         quantities[key] = int(line.quantity) if available else 0
 
     expiry_updates = {}
     for product in products.values():
         expiry = expirations[product.pk]
-        if expiry and product.expiration_date != expiry:
+        if (expiry or product.external_id in imported) and product.expiration_date != expiry:
             product.expiration_date = expiry
             product.modified_date = now
             expiry_updates[product.pk] = product
@@ -144,6 +166,19 @@ def _apply_snapshot(lines, revisions, requested_at):
     # Lock in the same order as CARE's lock_inventory_items. No network I/O under these locks.
     locked = list(items.select_for_update(of=("self",)).order_by("pk"))
     managed = dict(OdooStock.objects.values_list("pk", "revision"))
+    # CARE deducts an internal delivery at dispatch. Odoo debits the source when
+    # the destination accepts it. Until then a refresh must preserve the local hold.
+    holds = dict(
+        SupplyDelivery.objects.filter(
+            status="in_progress",
+            supplied_inventory_item_id__in=managed,
+            order__origin_id=F("supplied_inventory_item__location_id"),
+            order__origin__odoostore__isnull=False,
+            order__destination__odoostore__isnull=False,
+        )
+        .values_list("supplied_inventory_item_id")
+        .annotate(total=Sum("supplied_item_quantity"))
+    )
     refresh, new, retired, changed = [], [], [], []
     for item in locked:
         key = (item.location_id, item.product_id)
@@ -151,7 +186,7 @@ def _apply_snapshot(lines, revisions, requested_at):
             if managed[item.pk] != revisions.get(item.pk):
                 expiry_updates.pop(item.product_id, None)
                 continue
-            if key in quantities:
+            if key in quantities and quantities[key] >= holds.get(item.pk, 0):
                 refresh.append(item.pk)
             else:
                 retired.append(item.pk)
@@ -162,7 +197,7 @@ def _apply_snapshot(lines, revisions, requested_at):
                 continue
             new.append(OdooStock(item=item, synced_at=requested_at))
 
-        quantity = quantities.get(key, 0) if item.status == "active" else 0
+        quantity = max(0, quantities.get(key, 0) - holds.get(item.pk, 0)) if item.status == "active" else 0
         if item.net_content != quantity:
             item.net_content = quantity
             item.modified_date = timezone.now()
@@ -180,8 +215,13 @@ def reconcile():
     sent = flush_moves()
     # Exclude unacknowledged moves before fetching. A dispense or newer snapshot during the
     # request will increment the item's revision, keeping this response from restoring stale stock.
-    pending = StockMove.objects.filter(sent_at=None).values("stock_id")
-    revisions = dict(OdooStock.objects.exclude(pk__in=pending).values_list("pk", "revision"))
+    pending = StockMove.objects.filter(sent_at=None)
+    targets = pending.exclude(destination_id=None).values("destination_id")
+    revisions = dict(
+        OdooStock.objects.exclude(pk__in=pending.values("stock_id"))
+        .exclude(pk__in=targets)
+        .values_list("pk", "revision")
+    )
     requested_at = timezone.now()
     response = OdooConnector.call_api("api/care/inventory/snapshot", {})
     try:
@@ -190,3 +230,19 @@ def reconcile():
         raise OdooError("Invalid stock snapshot from Odoo") from exc
     refreshed = _apply_snapshot(snapshot.items, revisions, requested_at)
     return {"sent": sent, "refreshed": refreshed, "pending": pending.count()}
+
+
+def sync_inventory():
+    """One scheduled pass. Stock recovery must still run if catalogue setup has failed."""
+    errors = []
+    status = {}
+    for key, operation in (("stores", sync_stores), ("knowledge", sync_knowledge)):
+        try:
+            status[key] = operation()
+        except OdooError as exc:
+            logger.error("Odoo %s sync failed", key)
+            errors.append(str(exc))
+    result = reconcile()
+    if errors:
+        raise OdooError(" ".join(errors))
+    return {**result, **status}

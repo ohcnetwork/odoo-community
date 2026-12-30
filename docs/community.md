@@ -7,9 +7,9 @@ Use Odoo Community 20 on a server where you can install Python add-ons, and CARE
 ## Run CARE and Odoo together
 
 1. Install **CARE Theme**, **CARE Connector** and **CARE Pharmacy Inventory**. The theme is independent of synchronization and can also be used on its own. Configure one integration user with inventory, product, billing and partner permissions using the [managed installation steps](#managed-installation). Choose a fiscal localization, configure the journals and test invoice rounding.
-2. In Odoo **Settings → CARE → CARE web address**, enter the staff-facing web app root, for example `https://care.example.org`. Leave off API paths, queries, secrets and fragments. The address belongs to the active company. A deployment prefix is supported. Use HTTPS outside localhost.
+2. In Odoo **Settings → CARE → CARE web address**, enter the staff-facing web app root, for example `https://care.example.org`. Leave off API paths, queries, secrets and fragments. The address belongs to the active company. A deployment prefix is supported. Use HTTPS outside localhost. If this company has several warehouses, select the **Receiving warehouse** for new CARE stores.
 3. Install the [CARE server plug](../care_plugin/README.md) and run its migrations. Set the same Odoo host, database and service credentials on the API, Celery workers and Beat. In CARE set `CARE_ODOO_PAIRED=true`. This enables service catalog, billing and inventory. You can override any one feature, for example `CARE_ODOO_INVENTORY_SYNC=false` during a phased rollout. Staff and cashier sessions stay off by default.
-4. Before accepting new work, load the existing service catalog, decide which historical bills to import, and complete the [empty store and batch checks](inventory-care.md). Keep front-line writes paused during initial reconciliation. Run the commands below in the CARE environment. Rehearse these imports with fictional data in staging first.
+4. Before accepting new work, review [store eligibility and product units](inventory-care.md#before-connecting) across all facilities, load the existing service catalog and decide which historical bills to import. Keep front-line writes paused during initial reconciliation. Run the commands below in the CARE environment. Rehearse these imports with fictional data in staging first.
 
 ```sh
 python manage.py sync_to_odoo categories --dry-run
@@ -21,7 +21,16 @@ python manage.py sync_odoo_inventory
 python manage.py check_odoo_sync
 ```
 
-5. Start the API, workers and one Beat scheduler. New changes dispatch after the CARE transaction commits. Each minute the workers retry the billing, catalog and inventory queues and refresh stock. Check `python manage.py check_odoo_sync --json` for failed deliveries, disabled queues with pending work, stale stock, permissions, rounding, journals and missing links. Check that the company and currency match and that pending counts drain. The check exits nonzero on detected problems.
+5. Start the API, workers and one Beat scheduler. Each minute the workers retry billing, service catalog and stock movements, check stores and Product Knowledge, and refresh dispensing balances. Use `python manage.py check_odoo_sync --json` to find failed deliveries, disabled queues with pending work, stale stock, permissions, rounding, journals and missing links. The check exits nonzero on detected problems. Compare the reported company and currency against the intended deployment and verify that pending counts drain.
+
+### Receive stock for dispensing
+
+For inventory alone, set `CARE_ODOO_INVENTORY_SYNC=true` and run `python manage.py sync_odoo_inventory` after applying migrations. The same command runs the full inventory cycle in paired mode. The `sync_to_odoo products` command above publishes billable services. Inventory sync handles **Product Knowledge** independently.
+
+1. Create active Product Knowledge with a defined base unit in CARE. Sync creates one lot-tracked stock variant in Odoo for each active definition. Check the **CARE** tab on the stock product.
+2. Check **CARE Pharmacy → Dispensing locations**. Each new eligible CARE store receives a dedicated shelf and receipt operation. Stores with native nonzero balances or open orders are skipped and reconsidered on later runs. Once a facility has a connected store, create new batches for that facility by receiving them in Odoo.
+3. In Odoo Purchase, choose that store's **Deliver To** operation. Record the lot and manufacturer’s expiry, then validate receipt. Alternatively, receive centrally and transfer loose units to the shelf. After the next sync, verify the CARE Product and its available quantity. Assign a CARE billing charge separately if required.
+4. Follow the [inventory acceptance check](inventory-care.md#acceptance-check) before reopening the pharmacy. Use CARE for patient issues and returns. A [CARE internal transfer](inventory-care.md#internal-transfers-in-care) between two linked stores in the same facility holds stock locally at dispatch and generates the Odoo movement on acceptance.
 
 ### Use the CARE workspace
 
@@ -40,7 +49,7 @@ The CARE sign-in frame uses Odoo's login form and configured authentication meth
 | Invoice or payment → **View billing account** | The billing account shared by related documents |
 | Patient contact | Patient profile |
 | Service product or category | Charge item definition or service category in facility settings |
-| Dispensing history or stock move | Dispense or patient return order |
+| Dispensing history or stock move | Dispense, patient return or internal dispatch order |
 | Dispensing location or batch | Location stock or the CARE Product |
 
 Enable the optional CARE links in the invoice and payment list views. Search by CARE invoice number, payment reference or CARE ID. Odoo and CARE retain their own document numbers. Links use identifiers, with no embedded credentials. Each user signs in to CARE with their own permissions. Updating the company's web address updates existing links. An older orderless dispense may have no CARE detail page.
@@ -105,10 +114,10 @@ Set optional features before startup. Use lowercase `true` to enable one. An exi
 ## Managed installation
 
 1. Put the selected Odoo add-on directories on the add-ons path and install `packaging>=23` and `pydantic>=2.7,<3` in the same Python environment as Odoo. Restart Odoo and update the Apps list. Install **CARE Pharmacy Inventory**. Its dependencies include Purchase, Inventory, Expiration Dates and CARE Connector.
-2. Select the fiscal localization and company currency. Enable lots and expiry tracking as appropriate. Restrict database selection and network access. Use a trusted reverse proxy with TLS and disable request-body, authorization-header and query-string logging.
+2. Select the fiscal localization and company currency. In Inventory settings enable **Storage Locations**, **Units of Measure & Packagings**, **Lots & Serial Numbers** and **Expiration Dates**. Restrict database selection and network access. Use a trusted reverse proxy with TLS and disable request-body, authorization-header and query-string logging.
 3. Create a dedicated internal user with one company, **CARE integration** and Inventory user rights. Use a read/write API key where supported. Grant additional permissions only for the [features you enable](../care_connector/README.rst). Do not use the administrator account.
 4. Install the [CARE server plugin](../care_plugin/README.md). Apply its migrations before enabling sync. Run the [inventory acceptance check](inventory-care.md) against an empty dispensing store.
-5. Enable and test optional features separately. Monitor the three queues and retain the CARE movement history, Odoo journal entries and corresponding backup sets.
+5. Enable and test optional features separately. Monitor the billing, service catalog, Product Knowledge and stock movement queues. Retain the CARE movement history, Odoo journal entries and corresponding backup sets.
 
 ## India
 

@@ -159,6 +159,11 @@ class CareStockBatch(models.Model):
                 store.facility_uuid != batch.facility_uuid for store in batch.store_ids
             ):
                 raise ValidationError(_("Choose dispensing locations in this facility."))
+            if (
+                batch.product_id.care_facility_uuid
+                and batch.product_id.care_facility_uuid != batch.facility_uuid
+            ):
+                raise ValidationError(_("This CARE product belongs to another facility."))
             if not batch._valid_product():
                 raise ValidationError(
                     _(
@@ -178,6 +183,8 @@ class CareStockBatch(models.Model):
             return super().write(vals)
         if set(vals) - {"suspended", "store_ids"}:
             raise ValidationError(_("A batch cannot be remapped. Suspend it to stop dispensing."))
+        if not self.env.su and "store_ids" in vals and any(b.product_id.care_knowledge_uuid for b in self):
+            raise ValidationError(_("Receive or transfer stock to add a CARE location."))
         old = {batch.id: batch.store_ids for batch in self}
         result = super().write(vals)
         if any(old[batch.id] - batch.store_ids for batch in self):
@@ -191,6 +198,14 @@ class CareStockBatch(models.Model):
             not self.suspended
             and not store.suspended
             and self.product_id.active
+            and (
+                not self.product_id.care_knowledge_uuid
+                or (
+                    self.product_id.care_knowledge_active
+                    and self.product_id.uom_id == self.env.ref("uom.product_uom_unit")
+                    and expiry
+                )
+            )
             and self._valid_product()
             and location.active
             and location.usage == "internal"
@@ -202,6 +217,7 @@ class CareStockBatch(models.Model):
     def _snapshot(self):
         if not self.env.user.has_group("stock.group_stock_user"):
             raise AccessError(_("Inventory access required."))
+        self._discover_lots()
         batches = self.search([("company_id", "=", self.env.company.id)])
         # Never include child shelves, consignment or sealed packages. Every quantity
         # must be issuable from this exact source without breaking a reservation.
@@ -223,13 +239,26 @@ class CareStockBatch(models.Model):
         items = []
         for batch in batches:
             expiry = batch.lot_id.expiration_date
+            product = batch.product_id
+            identity = {}
+            if product.care_knowledge_uuid:
+                if product.uom_id != self.env.ref("uom.product_uom_unit"):
+                    raise CareError("A CARE product has an invalid inventory unit")
+                identity = {
+                    "knowledge_id": product.care_knowledge_uuid,
+                    "odoo_product_id": product.id,
+                    "unit_system": product.care_unit_system,
+                    "unit_code": product.care_unit_code,
+                }
             for store in batch.store_ids:
                 key = (store.location_id.id, batch.product_id.id, batch.lot_id.id)
                 qty = available.get(key, 0) if batch._available_for_issue(store) else 0
                 items.append(
                     {
+                        **identity,
                         "facility_id": batch.facility_uuid,
                         "location_id": store.location_uuid,
+                        "odoo_location_id": store.location_id.id,
                         "product_id": batch.product_uuid,
                         "lot_number": batch.lot_id.name or None,
                         "expiration_date": expiry.replace(tzinfo=timezone.utc).isoformat()
@@ -250,7 +279,9 @@ class CareStockEvent(models.Model):
 
     company_id = fields.Many2one("res.company", required=True)
     event_id = fields.Char("CARE event", required=True)
-    dispense_uuid = fields.Char("CARE dispense UUID", required=True, index=True)
+    dispense_uuid = fields.Char("CARE dispense UUID", index=True)
+    destination_id = fields.Many2one("care.stock.location", check_company=True, ondelete="restrict")
+    transfer_order_uuid = fields.Char("CARE delivery order UUID")
     return_order_uuid = fields.Char("CARE return order UUID")
     care_url = fields.Char("CARE order", compute="_compute_care_url")
     care_dispense_url = fields.Char("Original dispense", compute="_compute_care_url")
@@ -259,11 +290,32 @@ class CareStockEvent(models.Model):
     quantity = fields.Float(required=True, digits="Product Unit")
     move_id = fields.Many2one("stock.move", required=True, check_company=True, ondelete="restrict")
 
+    origin_location_id = fields.Many2one(related="move_id.location_id", string="From")
+    target_location_id = fields.Many2one(related="move_id.location_dest_id", string="To")
+    movement = fields.Selection(
+        [
+            ("dispense", "Dispense"),
+            ("return", "Patient return"),
+            ("cancel", "Dispense reversal"),
+            ("cancel_return", "Return reversal"),
+            ("transfer", "Transfer"),
+            ("cancel_transfer", "Transfer reversal"),
+        ],
+        compute="_compute_movement",
+    )
+
+    @api.depends("event_id")
+    def _compute_movement(self):
+        for event in self:
+            event.movement = event.event_id.split(":")[-1] if event.event_id else False
+
     _unique_event = models.Constraint("UNIQUE(event_id)", "This CARE event has already been applied.")
     _unique_move = models.Constraint("UNIQUE(move_id)", "A stock move can only belong to one event.")
 
     @api.depends(
         "company_id.care_base_url",
+        "transfer_order_uuid",
+        "store_id.location_uuid",
         "store_id.facility_uuid",
         "store_id.location_uuid",
         "dispense_uuid",
@@ -272,6 +324,20 @@ class CareStockEvent(models.Model):
     def _compute_care_url(self):
         for event in self:
             store = event.store_id
+            if event.transfer_order_uuid:
+                event.care_dispense_url = False
+                event.care_url = event.company_id._care_url(
+                    "facility",
+                    store.facility_uuid,
+                    "locations",
+                    store.location_uuid,
+                    "inventory",
+                    "internal",
+                    "dispatch",
+                    "deliveries",
+                    event.transfer_order_uuid,
+                )
+                continue
             event.care_dispense_url = event.company_id._care_url(
                 "facility", store.facility_uuid, "medication_dispense", "redirect", event.dispense_uuid
             )
@@ -307,6 +373,8 @@ class CareStockEvent(models.Model):
         # Updating the mapping row makes PostgreSQL reject stale repeatable-read writers.
         if not batch.try_lock_for_update():
             raise CareError("Stock is being updated. Retry the event")
+        if data.destination_id:
+            return self._transfer(data, batch, store)
         qty = float(data.quantity)
         dispense = str(data.dispense_id)
         return_order = str(data.return_order_id) if data.return_order_id else False
@@ -369,7 +437,54 @@ class CareStockEvent(models.Model):
         )
 
     @api.model
-    def _move(self, batch, store, data, outgoing, original):
+    def _transfer(self, data, batch, store):
+        source, action = data.event_id.split(":")
+        destination = self.env["care.stock.location"].search(
+            [
+                ("company_id", "=", self.env.company.id),
+                ("facility_uuid", "=", store.facility_uuid),
+                ("location_uuid", "=", str(data.destination_id)),
+            ]
+        )
+        if not destination or destination == store:
+            raise CareError("Choose a different CARE store in the same facility")
+        values = {
+            "company_id": self.env.company.id,
+            "store_id": store.id,
+            "destination_id": destination.id,
+            "batch_id": batch.id,
+            "transfer_order_uuid": str(data.order_id),
+            "quantity": float(data.quantity),
+        }
+        previous = self.search([("event_id", "in", [source + ":transfer", source + ":cancel_transfer"])])
+        for event in previous:
+            if any(
+                (event[key].id if key.endswith("_id") else event[key]) != value
+                for key, value in values.items()
+            ):
+                raise CareError("Transfer details do not match the original delivery")
+        replay = previous.filtered(lambda event: event.event_id == data.event_id)
+        if replay:
+            return replay
+        if action == "cancel_transfer":
+            if not previous or previous.event_id != source + ":transfer":
+                raise CareError("The original transfer was not found")
+            origin, target = destination, store
+        else:
+            if previous:
+                raise CareError("Transfer has already been reversed")
+            origin, target = store, destination
+        if not batch._available_for_issue(origin) or not batch._available_for_issue(target):
+            raise CareError("Transfer source, destination or batch is unavailable")
+        batch.sudo().write({"last_event": data.event_id})
+        batch.flush_recordset()
+        if destination not in batch.store_ids:
+            batch.sudo().write({"store_ids": [Command.link(destination.id)]})
+        move = self._move(batch, origin, data, True, previous.move_id, target.location_id)
+        return self.sudo().create({**values, "event_id": data.event_id, "move_id": move.id})
+
+    @api.model
+    def _move(self, batch, store, data, outgoing, original, destination=None):
         product, lot, location = batch.product_id, batch.lot_id, store.location_id
         if (
             location.usage != "internal"
@@ -398,7 +513,7 @@ class CareStockEvent(models.Model):
             if Decimal(str(round(available, 6))) < data.quantity:
                 raise CareError("Insufficient unreserved stock in the mapped location and lot")
         customer = self.env.ref("stock.stock_location_customers")
-        src, dst = (location, customer) if outgoing else (customer, location)
+        src, dst = (location, destination or customer) if outgoing else (customer, location)
         values = {
             "company_id": self.env.company.id,
             "product_id": product.id,
@@ -440,6 +555,8 @@ class StockMove(models.Model):
 class StockQuant(models.Model):
     _inherit = "stock.quant"
 
+    care_knowledge_uuid = fields.Char(related="product_id.care_knowledge_uuid")
+
     def action_care_mapping(self):
         """Prepare an explicit link. No change to product identity or stock on click."""
         self.ensure_one()
@@ -452,6 +569,10 @@ class StockQuant(models.Model):
                 ("company_id", "=", self.env.company.id),
             ]
         )
+        if self.product_id.care_knowledge_uuid:
+            raise ValidationError(
+                _("CARE links this product automatically during stock sync. Check the facility and lot.")
+            )
         if not store or self.owner_id or self.package_id or self.product_id.tracking == "serial":
             raise ValidationError(_("Choose eligible stock at a mapped dispensing location."))
         batch = self.env["care.stock.batch"].search(

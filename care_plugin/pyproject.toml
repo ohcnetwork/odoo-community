@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "care_odoo_community"
-version = "0.3.0"
-description = "Sync CARE billing, service catalogs and dispensing stock with Odoo Community 20"
+version = "0.4.0"
+description = "Sync CARE billing, Product Knowledge, batches, transfers and dispensing stock with Odoo Community 20"
 readme = "README.md"
 authors = [{ name = "Open Healthcare Network", email = "support@ohc.network" }]
 license = "MIT"

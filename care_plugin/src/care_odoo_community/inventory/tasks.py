@@ -13,10 +13,10 @@ def send_stock_moves(stock_id):
 
 @shared_task
 def sync_odoo_inventory():
-    from .sync import reconcile
+    from .sync import sync_inventory
 
     if plugin_settings.CARE_ODOO_INVENTORY_SYNC:
-        return reconcile()
+        return sync_inventory()
 
 
 @current_app.on_after_finalize.connect

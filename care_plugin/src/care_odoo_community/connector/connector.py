@@ -10,7 +10,8 @@ logger = logging.getLogger(__name__)
 
 
 class OdooError(ValidationError):
-    def __init__(self, message: str):
+    def __init__(self, message: str, *, http_status: int | None = None):
+        self.http_status = http_status
         super().__init__({"detail": message})
 
     def __str__(self):
@@ -51,7 +52,7 @@ class OdooConnector:
         code = response.status_code
         if code in (408, 429) or code >= 500:
             logger.error("Odoo unavailable (HTTP %d)", code)
-            raise OdooConnectionError("Odoo temporarily unavailable")
+            raise OdooConnectionError("Odoo temporarily unavailable", http_status=code)
         if not 200 <= code < 300:
             logger.error("Odoo rejected request (HTTP %d)", code)
             try:
@@ -59,7 +60,7 @@ class OdooConnector:
             except ValueError:
                 error = {}
             message = error.get("message") if isinstance(error, dict) else None
-            raise OdooError(message or "Odoo rejected the request")
+            raise OdooError(message or "Odoo rejected the request", http_status=code)
         logger.info("Odoo %s completed (HTTP %d)", method, code)
         return response
 
@@ -69,9 +70,9 @@ class OdooConnector:
         try:
             result = response.json()
         except ValueError:
-            raise OdooError("Invalid response from Odoo") from None
+            raise OdooError("Invalid response from Odoo", http_status=response.status_code) from None
         if not isinstance(result, dict) or result.get("success") is False:
-            raise OdooError("Odoo did not accept the request")
+            raise OdooError("Odoo did not accept the request", http_status=response.status_code)
         return result
 
     @classmethod

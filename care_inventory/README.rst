@@ -1,28 +1,58 @@
 CARE Pharmacy Inventory
 =======================
 
-Install this module on Odoo Community 20 together with CARE Connector and
-the companion Python plugin on CARE. The service user needs Inventory
-user access and the CARE integration group. Inventory administrators
-configure the mappings under CARE Pharmacy.
+Create dispensing stores and Product Knowledge in CARE. Purchase, receive
+and reconcile stock in Odoo Community 20. CARE imports the available
+whole units for each batch and sends clinical issues and patient returns
+to Odoo. New stores and lots need no manual identifier entry.
 
-1. Choose an internal dispensing location dedicated to CARE.
-2. Enter its CARE facility and location UUIDs under Dispensing locations.
-3. Under Products and lots, pair an Odoo variant and its lot with the CARE
-   Product UUID. Check units and lot numbers and select the dispensing
-   locations. Confirm the mappings before saving.
-4. Use Unmapped stock on the location list to review new receipts and
-   open a prefilled product and lot mapping.
-5. Complete a receipt or transfer in Odoo. In CARE, enable inventory sync,
-   run the first synchronization and compare physical and available stock.
-6. Inspect Dispensing history after a CARE issue and a patient return.
+Connect the pharmacy
+--------------------
 
-Set the company's CARE web address in Settings under CARE to open the
-corresponding inventory summary, product or order from CARE Pharmacy.
-Linked Odoo stock moves also open their CARE orders. Staff need access
-to the destination in CARE. Upgrade the Odoo add-ons before updating
-the CARE workers to send return order UUIDs.
+1. Install CARE Connector and CARE Pharmacy Inventory in Odoo. Give the
+   service account CARE integration and Inventory user access in one
+   company. Enable Storage Locations, Units of Measure & Packagings,
+   Lots & Serial Numbers and Expiration Dates.
+2. Set the company's CARE web address under Settings → CARE. Choose the
+   Receiving warehouse if the company has several warehouses.
+3. Review all active CARE stores before enabling sync. Each eligible
+   store gets its own Odoo shelf and receipt operation. Existing links
+   reuse their shelf. The sync skips stores with nonzero native balances
+   or open orders and checks them again on subsequent runs.
+4. Create active global or facility-specific Product Knowledge in CARE.
+   Set the base unit system and code. Each definition gets a single
+   lot-tracked Odoo variant. Verify the dispensing unit on its CARE tab.
+5. Install the companion CARE plugin and apply its migrations. Set
+   ``CARE_ODOO_INVENTORY_SYNC=true`` or enable paired mode on CARE web,
+   workers and Beat. Run ``python manage.py sync_odoo_inventory`` and
+   ``python manage.py check_odoo_sync``. Start the workers and one Beat
+   scheduler for the one-minute refresh cycle.
 
-Read the repository's docs/inventory-care.md before cutover. It covers
-configuration, prerequisites, recovery, limitations and a live test.
-The inventory API never needs the patient's identity.
+Receive and dispense
+---------------------
+
+* Under CARE Pharmacy → Dispensing locations, find the receiving operation
+  for the store. Select it in Deliver To on the Odoo purchase order, or
+  receive centrally and transfer the stock to the exact shelf.
+* Configure supplier packs in Odoo. Count stock in individual dispensing
+  units. Validate the receipt with the manufacturer's lot and expiry.
+  Reservations, physical packages, consignment and other shelves are
+  excluded from the available quantity.
+* Check Products and lots after the next sync. CARE creates the Product
+  for each new batch and updates the store balance. An automatic batch
+  with no future expiry has zero availability. Assign a charge separately
+  in CARE when billing is required.
+* Dispense and record normal-condition patient returns in CARE. View the
+  Odoo movements in Dispensing history. Open in CARE links to the source
+  order using the staff member's own CARE permissions.
+* For internal deliveries between linked CARE stores in one facility,
+  dispatch holds the source quantity locally without reserving it in
+  Odoo. Acceptance sends one internal move per line. The receiving store
+  gains stock after confirmation and refresh. Only reverse confirmed
+  transfers when the original quantity is still available.
+
+Once a store connects, use Odoo for supplier receipts and for new batches
+in that facility. Preserve existing explicit mappings and movement history.
+Upgrade Odoo before the companion CARE plugin. Read ``docs/inventory-care.md``
+and ``docs/upgrade.md`` in the repository for cutover, recovery and acceptance
+tests. The inventory API uses no patient identifiers.

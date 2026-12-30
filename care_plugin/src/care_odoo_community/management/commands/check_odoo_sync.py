@@ -9,7 +9,7 @@ from django.db.models import Count, Q
 from django.utils import timezone
 
 from care_odoo_community.connector.connector import OdooConnector, OdooError
-from care_odoo_community.models import BillingEvent, CatalogEntry, OdooStock, StockMove
+from care_odoo_community.models import BillingEvent, CatalogEntry, KnowledgeEntry, OdooStock, OdooStore, StockMove
 from care_odoo_community.settings import plugin_settings
 
 
@@ -57,22 +57,30 @@ def inspect_sync():
                 issues.append(f"Configure the CARE {method} journal in this company")
 
     queues = {}
-    for name, model in (("billing", BillingEvent), ("catalog", CatalogEntry), ("inventory", StockMove)):
+    for name, model in (
+        ("billing", BillingEvent),
+        ("catalog", CatalogEntry),
+        ("inventory", StockMove),
+        ("knowledge", KnowledgeEntry),
+    ):
         queue = model.objects.filter(sent_at=None)
         stats = queue.aggregate(pending=Count("pk"), failed=Count("pk", filter=Q(failed_at__isnull=False)))
         queues[name] = stats
         if stats["failed"]:
             issues.append(f"Resolve failed {name} deliveries")
-        if stats["pending"] and not features[name]:
+        if stats["pending"] and not features["inventory" if name == "knowledge" else name]:
             issues.append(f"The disabled {name} queue still contains pending changes")
 
     stale = 0
     if features["inventory"]:
+        if remote["capabilities"].get("automatic_inventory") is not True:
+            issues.append("Upgrade CARE Connector and Pharmacy Inventory for automatic batches and transfers")
         cutoff = timezone.now() - timedelta(seconds=plugin_settings.CARE_ODOO_STOCK_MAX_AGE_SECONDS)
         # A null timestamp represents an intentionally retired mapping.
         stale = OdooStock.objects.filter(synced_at__lt=cutoff).count()
         if not remote.get("mapped_batches"):
-            issues.append("Map dispensing locations and batches in Odoo")
+            if not OdooStore.objects.exists():
+                issues.append("Run sync_odoo_inventory and check eligible CARE stores")
         elif not OdooStock.objects.filter(synced_at__isnull=False).exists():
             issues.append("Run sync_odoo_inventory for the initial stock snapshot")
         if stale:

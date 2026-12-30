@@ -28,6 +28,8 @@ class InvoiceItem(BaseModel):
     product_data: ProductData
     quantity: Decimal
     sale_price: Decimal
+    care_subtotal: Decimal | None = None
+    care_line_total: Decimal | None = None
     x_care_id: str
     discounts: list[InvoiceDiscounts] | None = None
 

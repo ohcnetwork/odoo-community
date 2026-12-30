@@ -6,7 +6,6 @@ from functools import partial
 from care.emr.models.inventory_item import InventoryItem
 from care.emr.models.location import FacilityLocation
 from care.emr.models.medication_dispense import DispenseOrder, MedicationDispense
-from care.emr.models.medication_request import MedicationRequest
 from care.emr.models.product import Product
 from care.emr.models.supply_delivery import DeliveryOrder, SupplyDelivery
 from care.emr.models.supply_request import RequestOrder, SupplyRequest
@@ -18,6 +17,9 @@ from django.dispatch import receiver
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
+from care_odoo_community.inventory.credits import check_return_credit
+from care_odoo_community.inventory.reservations import finish_dispense, reserve_dispense
+from care_odoo_community.inventory.safety import record_prescription_cancel, validate_prescription
 from care_odoo_community.inventory.tasks import send_stock_moves
 from care_odoo_community.inventory.transfers import check_available, record_transfer, validate_transfer_route
 from care_odoo_community.models import OdooStock, OdooStore, StockMove
@@ -138,6 +140,10 @@ def prevent_native_purchase(sender, instance, raw=False, **kwargs):
     ):
         raise ValidationError("Cannot remove or change the patient, supplier or stores of a managed order")
     if sender is DeliveryOrder and order.patient_id and not order.origin_id and not order.supplier_id:
+        if plugin_settings.CARE_ODOO_BILLING_SYNC and old and order.patient_invoice_id != old.patient_invoice_id:
+            if old.patient_invoice_id:
+                raise ValidationError("Cannot relink an existing patient return credit")
+            check_return_credit(order)
         return
     validate_transfer_route(order)
     if sender is SupplyRequest and instance.item.facility_id not in (None, order.origin.facility_id):
@@ -183,7 +189,7 @@ def _record_moves(stock, source_id, action, allocations):
     quantity = sum(allocations.values())
     if quantity <= 0 or quantity != int(quantity):
         raise ValidationError("Use a positive whole number of dispensing units")
-    delta = -quantity if action in (Action.DISPENSE, Action.CANCEL_RETURN) else quantity
+    delta = -quantity if action == Action.CANCEL_RETURN else quantity
     if stock.item.net_content + delta < 0:
         raise ValidationError("Insufficient stock for this movement")
     StockMove.objects.bulk_create(
@@ -199,40 +205,16 @@ def _record_moves(stock, source_id, action, allocations):
 
 def _outstanding(stock, dispense_ids):
     """Remaining units per original dispense in issue order, including pending moves."""
-    moves = StockMove.objects.filter(stock=stock, destination=None, dispense_id__in=dispense_ids).order_by("id")
+    moves = StockMove.objects.filter(
+        stock=stock,
+        dispense_id__in=dispense_ids,
+        action__in=[Action.DISPENSE, Action.CANCEL, Action.RETURN, Action.CANCEL_RETURN],
+    ).order_by("id")
     result = {}
     for move in moves:
         sign = 1 if move.action in (Action.DISPENSE, Action.CANCEL_RETURN) else -1
         result[move.dispense_id] = result.get(move.dispense_id, Decimal(0)) + sign * move.quantity
     return result
-
-
-def _validate_prescription(stock, instance):
-    if not instance.authorizing_request_id:
-        return
-    # A prescriber can withdraw a request while the pharmacy is preparing it.
-    request = (
-        MedicationRequest.objects.select_for_update()
-        .filter(
-            pk=instance.authorizing_request_id,
-            patient_id=instance.patient_id,
-            encounter_id=instance.encounter_id,
-            status="active",
-            do_not_perform=False,
-            deleted=False,
-        )
-        .first()
-    )
-    if not request:
-        raise ValidationError("An active medication request for this patient and encounter is required")
-    if request.requested_product_id and request.requested_product_id != stock.item.product.product_knowledge_id:
-        substitution = instance.substitution or {}
-        if substitution.get("was_substituted") is not True or not (
-            substitution.get("substitution_type") and substitution.get("reason")
-        ):
-            raise ValidationError("Choose the prescribed product or record the substitution and reason")
-    # CARE updates the dispense status on this object after saving the dispense.
-    instance.authorizing_request = request
 
 
 def _validate_dispense(stock, instance):
@@ -243,7 +225,7 @@ def _validate_dispense(stock, instance):
         raise ValidationError("The selected item does not belong to this dispensing location")
     if instance.encounter.patient_id != instance.patient_id:
         raise ValidationError("The dispense and encounter must belong to the same patient")
-    _validate_prescription(stock, instance)
+    validate_prescription(stock, instance)
     check_available(stock, instance.quantity)
 
 
@@ -286,6 +268,8 @@ def record_dispense(sender, instance, raw=False, update_fields=None, **kwargs):
     stock = _locked_stock(instance.item_id)
     cancelled = instance.status in MEDICATION_DISPENSE_CANCELLED_STATUSES
     if previous:
+        if not MedicationDispense.objects.filter(pk=previous.pk, status=previous.status).exists():
+            raise ValidationError("The dispense changed. Refresh it before continuing")
         if previous.status in MEDICATION_DISPENSE_CANCELLED_STATUSES:
             if not cancelled:
                 raise ValidationError("Cannot reopen a cancelled dispense")
@@ -293,23 +277,31 @@ def record_dispense(sender, instance, raw=False, update_fields=None, **kwargs):
         if not cancelled:
             if previous.authorizing_request_id != instance.authorizing_request_id:
                 raise ValidationError("Cancel and recreate a dispense to change its medication request")
+            validate_prescription(stock, instance, previous)
             if previous.status != instance.status and instance.status in {"in_progress", "completed"}:
-                # Preparation already debited the stock. Recheck eligibility without charging it twice.
                 check_available(stock, 0)
-                _validate_prescription(stock, instance)
-            elif previous.substitution != instance.substitution:
-                _validate_prescription(stock, instance)
+                if instance.status == "completed":
+                    finish_dispense(stock, instance, cancel=False)
             return
+        if (
+            previous.status != "completed"
+            and StockMove.objects.filter(
+                stock=stock, source_id=instance.external_id, action=Action.HOLD_DISPENSE
+            ).exists()
+        ):
+            finish_dispense(stock, instance, cancel=True)
+            record_prescription_cancel(instance, previous)
+            return
+        # Historical pre-upgrade preparations were already issued. Reverse them
+        # like a completed dispense, never by creating a second native issue.
         outstanding = _outstanding(stock, [instance.external_id])
         if outstanding.get(instance.external_id) != instance.quantity:
             raise ValidationError("Cannot cancel an untracked dispense or one with patient returns")
-        action = Action.CANCEL
-    else:
-        if cancelled:
-            return
+        record_prescription_cancel(instance, previous)
+        _record_moves(stock, instance.external_id, Action.CANCEL, {instance.external_id: instance.quantity})
+    elif not cancelled:
         _validate_dispense(stock, instance)
-        action = Action.DISPENSE
-    _record_moves(stock, instance.external_id, action, {instance.external_id: instance.quantity})
+        reserve_dispense(stock, instance)
 
 
 def _allocate_return(stock, delivery):

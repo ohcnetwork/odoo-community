@@ -1,4 +1,5 @@
 from care.emr.models.payment_reconciliation import PaymentReconciliation
+from care.utils.rounding.rounding import care_round
 
 from care_odoo_community.connector.connector import OdooError
 from care_odoo_community.resources.account_move_payment.spec import (
@@ -40,17 +41,28 @@ def counter_for(payment: PaymentReconciliation) -> BillCounterData | None:
 
 
 def build_payment_payload(payment: PaymentReconciliation) -> dict:
-    if payment.target_invoice and (
-        payment.target_invoice.account_id != payment.account_id
-        or payment.target_invoice.facility_id != payment.facility_id
-    ):
-        raise OdooError("The invoice must belong to the payment account")
+    target = payment.target_invoice
+    if target:
+        if (
+            target.account_id != payment.account_id
+            or target.facility_id != payment.facility_id
+            or target.patient_id != payment.account.patient_id
+        ):
+            raise OdooError("The invoice must belong to the payment account and patient")
+        if target.deleted or target.status not in {"issued", "balanced"}:
+            raise OdooError("Issue the matching invoice before recording the payment")
+        if target.is_refund != payment.is_credit_note:
+            raise OdooError("A refund must target a credit note and a receipt must target a sale invoice")
     if not payment.amount or (payment.amount < 0 and not payment.is_credit_note):
         raise OdooError("Choose a positive payment or record a refund")
+    # CARE stores six decimals. Never silently change the payment to fit the
+    # currency, even when the invoice itself was rounded to whole units.
+    if care_round(payment.amount) != payment.amount:
+        raise OdooError("Payment amount exceeds the configured accounting precision")
     return AccountMovePaymentApiRequest(
         facility_id=str(payment.facility.external_id),
         account_id=str(payment.account.external_id),
-        journal_x_care_id=str(payment.target_invoice.external_id) if payment.target_invoice else None,
+        journal_x_care_id=str(target.external_id) if target else None,
         x_care_id=str(payment.external_id),
         amount=abs(payment.amount),
         journal_input=journal_type_for(payment),

@@ -46,6 +46,7 @@ class CareStatus(http.Controller):
                 "inventory": inventory,
                 "automatic_inventory": inventory and "receipt_type_id" in env["care.stock.location"]._fields,
                 "transfer_reservations": inventory and hasattr(env["care.stock.event"], "_reserve"),
+                "dispense_reservations": inventory and hasattr(env["care.stock.event"], "_reserve_dispense"),
                 "staff": "care.workload" in env and has_group("hr.group_hr_user"),
                 "cash": "cash.session" in env and billing,
             },

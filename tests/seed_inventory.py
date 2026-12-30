@@ -5,6 +5,29 @@ import os
 from odoo import Command
 
 
+def seed_sales_tax(env):
+    """Use the test chart's sale tax accounts for the paired cashier check."""
+    if env.cr.dbname != "livestock":
+        raise ValueError("Use the disposable livestock test database")
+    name = "CARE fixture sales tax"
+    taxes = env["account.tax"]
+    domain = [("company_id", "=", env.company.id), ("type_tax_use", "=", "sale")]
+    if not taxes.search([*domain, ("name", "=", name)]):
+        template = taxes.search([*domain, ("amount_type", "=", "percent")], limit=1)
+        values = {
+            "name": name,
+            "amount": 10,
+            "amount_type": "percent",
+            "type_tax_use": "sale",
+            "price_include_override": "tax_excluded",
+            "include_base_amount": False,
+        }
+        if template:
+            template.copy(values)
+        else:
+            taxes.create(values)
+
+
 def seed(env):
     if env.cr.dbname != "livestock" or env["care.stock.location"].search_count([]):
         raise ValueError("Use a fresh livestock test database")
@@ -73,7 +96,9 @@ def seed(env):
             "product_uuid": "0da183d0-066b-4a23-ae93-bd6d0493fe44",
         }
     )
-    env.cr.commit()
 
 
-seed(env)  # noqa: F821
+if os.getenv("CARE_FIXTURE_TAX_ONLY") != "1":
+    seed(env)  # noqa: F821
+seed_sales_tax(env)  # noqa: F821
+env.cr.commit()  # noqa: F821

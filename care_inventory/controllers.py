@@ -51,8 +51,8 @@ class Movement(Snapshot):
         return self
 
 
-class Transfer(Movement):
-    event_id: str = Field(pattern=r"^[a-f0-9-]{36}:transfer$")
+class Reservation(Movement):
+    event_id: str = Field(pattern=r"^[a-f0-9-]{36}:(dispense|transfer)$")
 
 
 class CareInventory(http.Controller):
@@ -79,7 +79,7 @@ class CareInventory(http.Controller):
         csrf=False,
         save_session=False,
     )
-    @care_endpoint(Transfer, group="stock.group_stock_user")
+    @care_endpoint(Reservation, group="stock.group_stock_user")
     def reserve(self, env, data, **kwargs):
         event = env["care.stock.event"]._reserve(data)
         return event._reservation_response()
@@ -92,7 +92,7 @@ class CareInventory(http.Controller):
         csrf=False,
         save_session=False,
     )
-    @care_endpoint(Transfer, group="stock.group_stock_user")
+    @care_endpoint(Reservation, group="stock.group_stock_user")
     def release(self, env, data, **kwargs):
         event = env["care.stock.event"]._release(data)
         return event._reservation_response()
@@ -108,7 +108,7 @@ class CareInventory(http.Controller):
     @care_endpoint(Movement)
     def move(self, env, data, **kwargs):
         event = env["care.stock.event"]._apply(data)
-        return {"event_id": event.event_id, "move_id": event.move_id.id}
+        return event._reservation_response()
 
 
 class Store(Snapshot):

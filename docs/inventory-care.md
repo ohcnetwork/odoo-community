@@ -61,7 +61,7 @@ Use CARE to rename or retire a definition. Retirement preserves the Odoo variant
 
 ## Internal transfers in CARE
 
-Use two distinct, active, connected stores in the same facility. For movements outside that route, use Odoo. In **CARE Pharmacy → Store transfers**, check the stock status and use **Open in CARE** to find the original order. Manage these moves through CARE.
+Use two distinct, active, connected stores in the same facility. For movements outside that route, use Odoo. In **CARE Pharmacy → Store transfers**, check the stock status and use **Open in CARE** to find the original order. Manage these moves through CARE. By default the dispatcher needs permission at the source. A different staff member with permission at the destination must receive the order. Anyone who dispatched a line of the same order is excluded from receipt. Keep separate logins for each person.
 
 | Stage | Effect on availability |
 | --- | --- |
@@ -77,15 +77,28 @@ Cancel and recreate a line to change its route, quantity or batch. Resolve damag
 
 ## Dispensing and patient returns
 
-Choose a dispense order for the same patient, facility and dispensing location. CARE also checks a replacement order. For a dispense with a medication request, the request must be active, match the patient and encounter, and permit dispensing. Where a product is specified, record any authorized substitution with its type and reason. The plugin rechecks the request and batch dates when completing a prepared dispense. If the request was withdrawn, cancel the preparation. It will reverse the issue through the stock queue.
+Choose the correct patient, encounter, counter and order. Managed medications require an active medication request by default. Check the product, directions, authorized quantity and remaining supply with the pharmacist. Record the type and reason for any authorized substitution. CARE checks the request again on handover. Cancel the preparation if the request is withdrawn.
 
-CARE still supports issues without a medication request, including consumables. A recorded substitution documents the change. It cannot establish clinical equivalence or approval. Retain a pharmacist's control over prescription checks, repeat fills, quantities and handover.
+| Action in CARE | Stock effect |
+| --- | --- |
+| Save preparation, including a split across lots | Each line must obtain a live assignment of the exact shelf, batch and loose units in Odoo. The available balance drops immediately. No units leave the shelf in Odoo yet |
+| Hand over a preparation | CARE verifies the original reservation again, including the batch dates. Once CARE commits, the worker completes that same Odoo move. A retry keeps its identity |
+| Dispense directly | CARE must first receive confirmation of a full reservation. The worker completes it after commit. Either path deducts stock once |
+| Cancel before handover | The worker releases the hold and requests fresh balances. CARE waits for confirmation before crediting stock |
+| Correct a completed issue | Reverse any associated returns and cancel the dispense. This queues a reversal of the completed move. Confirm stock in Odoo and refresh CARE before reissuing |
 
-**Downtime.** Patient issues use a local deduction and a queued Odoo movement. CARE can accept an issue against a fresh balance before an outage or an external withdrawal is detected. After the worker marks a failed posting, further issues on that balance are blocked. Stop parallel withdrawals from the shelf, check the queue and reconcile with Odoo before resuming. Retry the queued event once connected. Entering a new dispense for the same handover would issue it twice.
+**During outages**, stop handover. Even a fresh local snapshot cannot authorize a new issue or completion when Odoo is unreachable. Check the dispense and queue before retrying an interrupted request. A pending worker leaves the units assigned in Odoo. Resume the worker and retry the same event. Never create a second dispense to recover the first.
 
-CARE deducts stock on the first non-cancelled dispense, including preparation. Completing preparation does not issue it again. To correct the patient, batch, location or quantity, cancel and recreate the dispense.
+### Prescription controls
 
-Return only usable units in normal condition to the original store for the same patient and batch. CARE allocates each completed return to outstanding completed dispenses, oldest first. A return spanning several dispenses generates one movement per allocation. Reversals reuse those allocations. Reverse any patient returns before cancelling the original issue. Reconcile pre-cutover returns separately. Follow local policy for quarantine and disposal.
+- Each counter locks the medication request before accepting a fill. A final fill closes the request to new issues, including attempts against another batch. Omitted completion flags default to final. A single preparation can split a final fill over several lots in the same order and transaction.
+- Use a stable `create_dispense_order.alternate_identifier` for each logical order, including retries. CARE rejects a duplicate active line of the same order, request and lot, including a nonprescription line. A pharmacist can explicitly complete a previously handed-over partial supply. To correct quantity, cancel and replace the original line. Orderless API clients and entirely new orders have no shared retry key. Check for a saved dispense before restarting after a lost response.
+- Explicit partial fills stay open. CARE does not supply a structured total authorized quantity on the medication request used here. The pharmacist must verify each partial quantity and any refill or substitution. Use a new request for a new course.
+- Consumables can be issued without a prescription. For approved over-the-counter medications, list the exact Product Knowledge UUIDs in `CARE_ODOO_NONPRESCRIPTION_KNOWLEDGE_IDS`. Review exceptions and any change to the default prescription or separation settings with the pharmacy lead.
+
+### Returns
+
+Return only usable units in normal condition to the original store for the same patient and batch. CARE allocates each completed return to outstanding completed dispenses, oldest first. A return spanning several dispenses generates one movement per allocation. Reversals reuse those allocations. Reverse any patient returns before cancelling the original issue. For paired billing, verify the credit note using the [cashier checks](community.md#check-an-invoice-from-the-pharmacy). A rejected credit note can follow an already recorded stock return. Resolve the billing discrepancy on that order. Reconcile pre-cutover returns separately. Follow local policy for quarantine and disposal.
 
 ### Open a record in CARE
 
@@ -105,16 +118,16 @@ A return in **Dispensing history** also links to its original dispense. Older ev
 Use fictional data, two empty connected stores in one facility and a new definition. Run `sync_odoo_inventory` after each stock change or wait for the scheduled refresh.
 
 1. Receive two strips of ten in Odoo. Verify twenty loose units in the first CARE store. Reserve two in Odoo and verify eighteen. Release the reservation and verify twenty.
-2. Dispatch three in CARE. Before running sync, verify the assigned Odoo move, three reserved units, seventeen free at the source and zero at the destination. Verify that an issue of eighteen fails. Refresh and check that seventeen are still free. Complete receipt. Confirm the same Odoo move is done and three are available at the destination after refresh. Repeat sync and verify both balances stay unchanged.
-3. Reverse the unspent transfer after confirmation. Confirm twenty and zero. Dispatch three again and cancel before receipt. Verify the reservation clears and twenty units become available again. Dispense four in CARE. Verify sixteen units and a single Odoo issue.
+2. Dispatch three in CARE. Before running sync, verify the assigned Odoo move, three reserved units, seventeen free at the source and zero at the destination. Verify that an issue of eighteen fails. Refresh and check that seventeen are still free. Have a second staff member complete receipt. Confirm the same Odoo move is done and three are available at the destination after refresh. Repeat sync and verify both balances stay unchanged.
+3. Reverse the unspent transfer after confirmation. Confirm twenty and zero. Dispatch three again and cancel before receipt. Verify the reservation clears and twenty units become available again. Prepare four units on an active prescription. Verify sixteen free and four assigned in Odoo before running any worker. Try to take seventeen from a second counter. Disconnect Odoo and verify handover fails. Reconnect, hand over once and verify the same Odoo move completes. Confirm another final fill against the same request fails.
 4. Return one usable unit and verify seventeen. Reverse the return and cancel the issue. Check that both systems show twenty. Suspend the batch and confirm zero available after refresh.
 5. Check that CARE rejects a supplier receipt at the linked store. Run `python manage.py check_odoo_sync --json` and verify the expected company, empty queues and fresh stock. Compare physical counts by shelf and lot before reopening.
 
 ## Reconciliation and recovery
 
-Dispatch is synchronous. Receipt, cancellation, reversal and patient movements use a queue saved with the CARE transaction. Workers send them after commit. A failed movement blocks later movements on the affected stock, including both sides of a transfer. An unacknowledged movement prevents a snapshot from overwriting those balances. The inventory API uses store, product and event identifiers without patient identifiers.
+Reservation at dispatch or patient issue is synchronous. The queue saved with the CARE transaction handles completion, cancellation, returns and reversals. Workers send them after commit. A failed movement blocks later movements on the affected stock, including both sides of a transfer. An unacknowledged movement prevents a snapshot from overwriting those balances. The inventory API uses store, product and event identifiers without patient identifiers.
 
-A stock snapshot already excludes assigned units. CARE checks open deliveries against Odoo's reservation IDs, lots, quantities, routes and orders. A missing or inconsistent reservation makes the source batch unavailable in CARE. Check both records and the sync logs before moving the goods. If Odoo reserved stock but the CARE transaction rolled back, reconciliation locks the source row and checks for an existing delivery or movement before queuing release of the orphaned reservation. A later confirmed snapshot restores availability. Keep one CARE database paired to the Odoo company. Never connect a restored test copy to live Odoo, as it could release a reservation whose delivery is absent from the copy.
+A stock snapshot already excludes assigned units. CARE checks open deliveries and preparations against Odoo's reservation IDs, lots, quantities, routes and orders. A missing or inconsistent reservation makes the source batch unavailable in CARE. Check both records and the sync logs before moving the goods. If Odoo reserved stock but the CARE transaction rolled back, reconciliation locks the source row and checks for an existing dispense, delivery or movement before queuing release of the orphaned reservation. A later confirmed snapshot restores availability. Keep one CARE database paired to the Odoo company. Never connect a restored test copy to live Odoo, as it could release a reservation whose document is absent from the copy.
 
 If a store is skipped, check its native balances and unfinished orders. If a new product is missing, verify the unit system and code in CARE, the product's facility scope, the exact receipt destination, lot and expiry. A retired or draft definition that was never exported creates no Odoo variant. Correct incomplete records and rerun sync. Use the CARE Django shell to identify failed records without logging payloads.
 
@@ -127,7 +140,32 @@ for move in StockMove.objects.filter(sent_at=None).order_by("id"):
     print(move.pk, move.event_id, move.stock_id, move.destination_id, move.quantity, move.failed_at)
 ```
 
-Find the event under **CARE Pharmacy → Dispensing history** or **Store transfers**. Check the worker log, permissions, exact batch, reservations and network. Reconcile physical discrepancies in Odoo and rerun the sync command. Keep the same event ID on retry. Never mark an event sent by hand. Preserve the movement history and Product Knowledge revisions for recovery. Before disabling the integration, pause writes, resolve open transfers, drain movements, suspend the Odoo links, verify zero availability in CARE and plan a separate native cutover. Disabling the plugin cannot reconstruct CARE's native delivery history.
+Find the event under **CARE Pharmacy → Dispensing history** or **Store transfers**. Check the worker log, permissions, exact batch, reservations and network. Reconcile physical discrepancies in Odoo and rerun the sync command. Keep the same event ID on retry. Never mark an event sent by hand. Preserve the movement history and Product Knowledge revisions for recovery. Before disabling the integration, pause writes, resolve open preparations and transfers, drain movements, suspend the Odoo links, verify zero availability in CARE and plan a separate native cutover. Disabling the plugin cannot reconstruct CARE's native delivery history.
+
+### When a lot becomes unavailable after handover
+
+An expiry or recall can fall between the pharmacist handing over a verified preparation and the worker posting the movement. CARE keeps the failed event and Odoo keeps the assigned units. Pause dispensing for the lot. Verify the physical count, patient handover, times and Odoo event with the responsible pharmacist. Escalate a recall through the hospital's clinical process immediately.
+
+- If the Odoo move is already done, retry the original CARE event. If the original preparation is still in CARE and was never handed over, cancel that preparation. If custody is uncertain, keep the hold, quarantine any remaining units and investigate with the pharmacy lead.
+- If physical handover **did occur while the lot was eligible**, first try normal delivery. For a still-assigned move now blocked by a lot or shelf restriction, the following exceptional recovery records the verified past issue. Never use it to hand out restricted stock. Require a named inventory manager, documented incident and independent review. Exclude patient details from the reason.
+
+In a fresh `odoo shell -d DATABASE` session, use the manager's actual ID, authorized company and verified values. The example numbers are placeholders. The integration user cannot perform this operation. The method requires an exact event, move and quantity and records the responsible user, server timestamp and reason.
+
+```python
+events = env["care.stock.event"].with_user(MANAGER_USER_ID).with_context(allowed_company_ids=[COMPANY_ID])
+event = events._recover_handover(
+    event_id="<dispense-uuid>:dispense",
+    move_id=123,
+    quantity=3,
+    reason="INC-123 pharmacist verified physical handover before expiry",
+)
+assert event.move_state == "done"
+assert event.handover_recovered_by_id.id == MANAGER_USER_ID
+assert event.handover_recovered_at and event.handover_recovery_reason
+env.cr.commit()
+```
+
+Exit without committing on any discrepancy. Rerun `python manage.py sync_odoo_inventory` with the original event. Check the depleted balance, any subsequent returns and the cleared queue against both systems. Leave the recall or expiry in place.
 
 ## Existing explicit mappings
 
@@ -135,7 +173,7 @@ Existing location and batch links remain valid. A reused shelf may lack a dedica
 
 For an existing product outside the automatic flow, an inventory administrator can review **CARE Pharmacy → Dispensing locations → Unmapped stock**. **Link to CARE** opens the legacy mapping. Verify the exact facility, CARE Product UUID, variant and lot before saving. If the batch is already linked, add the shelf to the existing mapping. This action changes no stock. For automatically synchronized products, receipt or transfer creates the link. The importer refuses to merge a different CARE Product by matching lot text alone. Reconcile duplicate historical lots before receiving new stock.
 
-## Test automatic receiving and internal transfers locally
+## Test automatic receiving, internal transfers and dispensing locally
 
 Use two disposable databases on the same development machine. This test creates purchase orders and stock movements in Odoo. The CARE test records roll back. Use a **fresh** local Odoo database named `careverified` with CARE Pharmacy Inventory installed, one warehouse and the inventory features above. Use the same local Odoo executable, add-ons path, user and settings file for the shell and HTTP server. The shell must be able to connect to that database independently of the CARE service account.
 
@@ -147,7 +185,7 @@ export CARE_ODOO_INVENTORY_SYNC=true CARE_ODOO_BILLING_SYNC=false CARE_ODOO_AUTO
 PYTHONPATH="$ODOO_COMMUNITY/tests:$PYTHONPATH" python manage.py test automatic_supply
 ```
 
-The test publishes a definition and two stores, runs the [Odoo receipt fixture](../tests/receive_packs.py) for two strips of ten, and checks the new lot, expiry and 20 loose units. It tests immediate reservation, a competing withdrawal, refresh, receipt, replay, reversal, abandonment, recovery after a local rollback, two simultaneous reservation requests, dispensing and cancellation. It leaves the test lot with 20 units in Odoo.
+The test publishes a definition and three stores, runs the [Odoo receipt fixture](../tests/receive_packs.py) for two strips of ten, and checks the new lot, expiry and 20 loose units. It tests immediate reservation, a competing withdrawal, refresh, receipt, replay, reversal, abandonment, recovery after a local rollback, a ward and patient competing for the same units, disconnected preparation and handover, repeat fills, receipt by a different staff member, cancellation and a second transfer from the ward to emergency. It leaves the test lot with 20 units in Odoo.
 
 ## Run the optional HTTP integration test
 
@@ -187,8 +225,11 @@ CARE_ODOO_PAIRED=true python manage.py test care_odoo_community.tests.test_inven
 Leave the individual billing and catalog flags unset so they inherit paired mode. This run creates real test accounting entries. It publishes a service, checks the connection, dispenses four units and issues the resulting charge through the CARE billing API. It collects the rounded amount, replays the stock movement and verifies six units remain. A completed patient return generates a CARE credit note. The test pays the refund and checks that Odoo and CARE agree on ten available units. Reconciled payments stay intact. Accountants must resolve any direct cancellation request for a reconciled payment.
 
 
-To test split tender, partial refunds, overpayment protection and the accounting exception for a cancelled reconciled payment, use the same disposable database with CARE Redis available and cash sessions disabled. This exercise leaves the disputed payment reconciled in the Odoo test ledger for inspection. Discard the test database after review.
+To test split tender, partial refunds, overpayment protection and the accounting exception for a cancelled reconciled payment, use the same disposable database with CARE Redis available and cash sessions disabled. For a disposable company already seeded by an earlier version, add the 10% fixture sale tax with `CARE_FIXTURE_TAX_ONLY=1 odoo shell -d livestock --no-http < tests/seed_inventory.py` before running the cashier test. The exercise applies a 20% discount, checks the tax before rounding, rejects a changed charge price on a return, and pays two partial credits. This exercise leaves the disputed payment reconciled in the Odoo test ledger for inspection. Discard the test database after review.
 
 ```bash
 CARE_ODOO_PAIRED=true CARE_ODOO_CASH_SESSIONS=false python manage.py test care_odoo_community.tests.test_cashier_live
 ```
+
+
+Immediately after the successful cashier test and before changing the test ledger, verify the Odoo accounting entries with `odoo shell -d livestock --no-http < tests/check_cashier_ledger.py`. It reads the latest posted CARE invoice, the two credit notes on that account and the four reconciled payment entries. It checks signed product, tax and rounding lines, debit and credit equality, and the final receivable balance. This fixture expects the disposable company's chart and precision. Do not run the exercises on a live ledger.

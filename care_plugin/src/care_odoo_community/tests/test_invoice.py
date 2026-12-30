@@ -83,6 +83,32 @@ class PatientBillingCase(CareAPITestBase):
 
 class InvoiceTests(PatientBillingCase):
     @mock.patch.object(OdooConnector, "call_api")
+    def test_applied_charge_components_are_checked_before_rounding(self, call_api):
+        charge = ChargeItem.objects.get(paid_invoice=self.invoice)
+        components = [
+            {"monetary_component_type": "base", "amount": "2.10"},
+            {"monetary_component_type": "surcharge", "factor": "10"},
+            {"monetary_component_type": "discount", "amount": "0.21"},
+            {"monetary_component_type": "tax", "factor": "5", "code": {"display": "Sales tax"}},
+        ]
+        charge.unit_price_components = components
+        charge.total_price_components = [
+            {**component, "amount": amount}
+            for component, amount in zip(components, ("4.20", "0.42", "0.42", "0.21"), strict=True)
+        ]
+        charge.total_price = Decimal("4.41")
+        charge.save()
+        self.invoice.total_gross = Decimal("4")
+        self.issue()
+        payload = BillingEvent.objects.get().payload
+        line = payload["invoice_items"][0]
+        self.assertEqual(Decimal(line["sale_price"]), Decimal("2.31"))
+        self.assertEqual(Decimal(line["care_subtotal"]), Decimal("4.20"))
+        self.assertEqual(Decimal(line["care_line_total"]), Decimal("4.41"))
+        self.assertEqual(Decimal(line["discounts"][0]["disc_amt"]), Decimal("0.42"))
+        self.assertEqual(Decimal(payload["care_total"]), 4)
+
+    @mock.patch.object(OdooConnector, "call_api")
     def test_rollback_discards_invoice(self, call_api):
         with transaction.atomic():
             self.issue()
@@ -166,8 +192,16 @@ class InvoiceTests(PatientBillingCase):
         queued.refresh_from_db()
         self.assertEqual(queued.method, "ddpo")
 
+    def test_cannot_restate_tender_or_change_after_export(self):
+        self.issue()
+        payment = self.payment(method="cash", tendered_amount=Decimal("5"), returned_amount=Decimal("0.80"))
+        payment.tendered_amount = Decimal("10")
+        payment.returned_amount = Decimal("5.80")
+        with self.assertRaisesMessage(OdooError, "reissue"):
+            payment.save(update_fields=["tendered_amount", "returned_amount"])
+
     def test_refund_is_outbound(self):
-        self.payment(is_credit_note=True, amount=Decimal("-2.00"))
+        self.payment(is_credit_note=True, amount=Decimal("-2.00"), target_invoice=None)
         payload = BillingEvent.objects.get().payload
         self.assertEqual(payload["payment_mode"], "send")
         self.assertEqual(Decimal(payload["amount"]), Decimal("2.00"))

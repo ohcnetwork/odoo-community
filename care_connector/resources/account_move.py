@@ -20,12 +20,24 @@ class AccountUtility:
         if invoice:
             if invoice.state != "posted":
                 raise CareError("The linked invoice is no longer posted")
+            cls._check_charge_amounts(invoice, data.invoice_items)
             enrich_document(invoice, data.partner_data.x_care_id, links)
             return invoice
         if data.partner_data.partner_type != "person":
             raise CareError("A patient is required for a CARE invoice")
         if len({item.x_care_id for item in data.invoice_items}) != len(data.invoice_items):
             raise CareError("An invoice cannot repeat a charge item")
+        # The unique index also protects concurrent invoices, even if the
+        # caller retries the same charges under a different invoice UUID.
+        if env["account.move.line"].search_count(
+            [
+                ("company_id", "=", env.company.id),
+                ("parent_state", "=", "posted"),
+                ("x_care_id", "in", [item.x_care_id for item in data.invoice_items]),
+            ],
+            limit=1,
+        ):
+            raise CareError("A CARE charge is already on a posted invoice in this company")
         partner = PartnerUtility.get_or_create_partner(env, data.partner_data)
         lines = [Command.create(cls._invoice_line(env, item, data.is_refund)) for item in data.invoice_items]
         invoice = env["account.move"].create(
@@ -46,10 +58,35 @@ class AccountUtility:
             invoice.amount_total, data.care_total
         ):
             raise CareError("Invoice total differs from CARE. Check discounts, tax inclusion and rounding.")
+        cls._check_charge_amounts(invoice, data.invoice_items)
         invoice.action_post()
         if invoice.state != "posted":
             raise CareError("Odoo requires review before this invoice can be posted")
         return invoice
+
+    @staticmethod
+    def _check_charge_amounts(invoice, items):
+        # An invoice-wide cash rounding line can conceal a wrong price, discount
+        # or tax. Match every applied CARE line before rounding the final bill.
+        lines = {line.x_care_id: line for line in invoice.invoice_line_ids if line.display_type == "product"}
+        compare = invoice.currency_id.compare_amounts
+        for item in items:
+            if item.care_subtotal is None and item.care_line_total is None:
+                continue  # Events queued on an older CARE server.
+            line = lines.get(item.x_care_id)
+            if (
+                not line
+                or item.care_subtotal is None
+                or item.care_line_total is None
+                or compare(line.price_subtotal, item.care_subtotal)
+                or compare(line.price_total, item.care_line_total)
+            ):
+                raise CareError("Charge amounts differ from CARE before invoice rounding. Check prices and taxes.")
+
+        if all(item.care_line_total is not None for item in items):
+            expected_tax = sum(item.care_line_total - item.care_subtotal for item in items)
+            if compare(invoice.amount_tax, expected_tax):
+                raise CareError("Total tax differs from CARE. Check the company tax rounding method.")
 
     @classmethod
     def _invoice_line(cls, env, item, refund):

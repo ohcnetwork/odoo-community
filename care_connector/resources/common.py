@@ -32,6 +32,10 @@ _NAVIGATION_FIELDS = {
     "invoice_number": True,
     "invoice_items": {
         "__all__": {
+            # These assertions are checked against the native line on every
+            # request, including replays of documents posted by older versions.
+            "care_subtotal": True,
+            "care_line_total": True,
             "product_data": {
                 **_CATALOG_CONTEXT,
                 "category": {**_CATALOG_CONTEXT, "retired": True},

@@ -22,7 +22,7 @@ Connect the pharmacy
 4. Create active global or facility-specific Product Knowledge in CARE.
    Set the base unit system and code. Each definition gets a single
    lot-tracked Odoo variant. Verify the dispensing unit on its CARE tab.
-5. Install the companion CARE plugin 0.5.1 and apply its migrations. Set
+5. Install the companion CARE plugin 0.6.0 and apply its migrations. Set
    ``CARE_ODOO_INVENTORY_SYNC=true`` or enable paired mode on CARE web,
    workers and Beat. Run ``python manage.py sync_odoo_inventory`` and
    ``python manage.py check_odoo_sync``. Start the workers and one Beat
@@ -43,7 +43,10 @@ Receive and dispense
   with no future expiry has zero availability. Odoo removal dates stop
   dispensing even before expiry. Assign a charge separately
   in CARE when billing is required.
-* Dispense and record normal-condition patient returns in CARE. View the
+* The first save of a patient issue in CARE reserves the exact loose units
+  in Odoo. Handover completes the same move. Cancelling a preparation
+  releases it. Odoo must be reachable to prepare or hand over stock.
+* Record normal-condition patient returns in CARE. View the
   Odoo movements in Dispensing history. Open in CARE links to the source
   order using the staff member's own CARE permissions.
 * For internal deliveries between linked CARE stores in one facility,

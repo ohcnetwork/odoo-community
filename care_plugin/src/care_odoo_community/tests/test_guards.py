@@ -35,6 +35,8 @@ class GuardTests(TestCase):
             switch.start()
             self.addCleanup(switch.stop)
         self.api = self.enterContext(patch.object(OdooConnector, "call_api", side_effect=self.confirm))
+        self.enterContext(patch.object(plugin_settings, "CARE_ODOO_REQUIRE_PRESCRIPTION", False))
+        self.enterContext(patch.object(plugin_settings, "CARE_ODOO_SEPARATE_TRANSFER_STAFF", False))
         self.reservations = []
         self.user = baker.make("users.User", is_superuser=True)
         self.facility = baker.make("facility.Facility", created_by=self.user)
@@ -391,6 +393,8 @@ class GuardTests(TestCase):
         }
         self.assertIn("immediate transfer reservations", str(inspect_sync()["issues"]))
         self.api.return_value["capabilities"]["transfer_reservations"] = True
+        self.assertIn("immediate dispensing reservations", str(inspect_sync()["issues"]))
+        self.api.return_value["capabilities"]["dispense_reservations"] = True
         self.assertEqual(inspect_sync()["issues"], [])
         OdooStock.objects.filter(pk=self.stock.pk).update(synced_at=None)
         self.assertIn("missing or inconsistent Odoo reservations", str(inspect_sync()["issues"]))
@@ -545,3 +549,52 @@ class GuardTests(TestCase):
         self.api.side_effect = [{"event_id": release.event_id, "move_id": 42, "state": "cancel"}, self.snapshot(20, 0)]
         self.assertEqual(reconcile()["pending"], 0)
         self.assertEqual(self.balances(), [20, 0])
+
+    def test_store_status_requires_local_access_and_never_returns_patient_data(self):
+        url = "/api/care_odoo_community/inventory/status/"
+        client = APIClient()
+        params = {"location_id": str(self.origin.external_id)}
+        self.assertIn(client.get(url, params).status_code, (401, 403))
+        client.force_authenticate(user=baker.make("users.User", is_superuser=False))
+        self.assertEqual(client.get(url, params).status_code, 403)
+        client.force_authenticate(user=self.user)
+        self.assertEqual(client.get(url, {"location_id": "bad"}).status_code, 400)
+        response = client.get(url, params)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertIn("no-store", response["Cache-Control"])
+        self.assertTrue(response.data["active"])
+        self.assertFalse(response.data["stale"])
+        self.assertEqual(response.data["pending_order_ids"], [])
+        self.assertNotIn("patient", str(response.data))
+        OdooStock.objects.update(synced_at=timezone.now() - timedelta(hours=2))
+        self.assertTrue(client.get(url, params).data["stale"])
+        self.assertFalse(client.get(url, {"location_id": str(self.native.external_id)}).data["active"])
+        self.api.assert_not_called()
+
+    def test_receipt_status_survives_failed_refresh_after_move_ack(self):
+        delivery = self.dispatch()
+        self.receive(delivery)
+        client = APIClient()
+        client.force_authenticate(user=self.user)
+
+        def status():
+            return client.get(
+                "/api/care_odoo_community/inventory/status/", {"location_id": str(self.destination.external_id)}
+            ).json()
+
+        self.assertEqual(status()["pending_order_ids"], [str(delivery.order.external_id)])
+        event = StockMove.objects.get()
+        self.api.side_effect = [
+            {"event_id": event.event_id, "move_id": 42, "state": "done"},
+            OdooConnectionError("offline"),
+        ]
+        with self.assertRaises(OdooConnectionError):
+            send_stock_moves(self.stock.pk)
+        self.assertEqual(self.balances(), [16, 0])
+        self.assertEqual(status()["pending"], 1)
+        self.assertIsNotNone(StockMove.objects.get().sent_at)
+        self.reservations.clear()
+        self.api.side_effect = [self.snapshot(16, 4)]
+        self.assertEqual(reconcile()["sent"], 0)
+        self.assertEqual(self.balances(), [16, 4])
+        self.assertEqual(status()["pending_order_ids"], [])

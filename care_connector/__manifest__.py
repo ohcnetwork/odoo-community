@@ -1,7 +1,7 @@
 {
     "name": "CARE Connector",
     "summary": "Sync CARE services, invoices and payments and open the original records from Odoo",
-    "version": "20.0.2.3.0",
+    "version": "20.0.2.4.0",
     "category": "Healthcare",
     "author": "Open Healthcare Network",
     "website": "https://github.com/ohcnetwork/odoo-community",

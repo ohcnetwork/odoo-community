@@ -142,6 +142,17 @@ class TestCareConnector(AccountTestInvoicingHttpCommon):
         self.assertFalse(service.purchase_ok)
         self.assertEqual(service.list_price, 125)
 
+    def test_line_totals_checked_before_rounding_and_on_replay(self):
+        line = {**self.invoice["invoice_items"][0], "care_subtotal": "100", "care_line_total": "100"}
+        bill = {**self.invoice, "invoice_items": [line]}
+        # The rounded gross still matches. Reject either an incorrect subtotal or tax.
+        for field in ("care_subtotal", "care_line_total"):
+            bad = {**bill, "invoice_items": [{**line, field: "100.04"}]}
+            self._call("/api/account/move", bad, status=400)
+        created = self._call("/api/account/move", bill)
+        self.assertEqual(self._call("/api/account/move", self.invoice), created)
+        self._call("/api/account/move", bad, status=400)
+
     def test_invoice_rollback_on_total_mismatch(self):
         self._call("/api/account/move", {**self.invoice, "care_total": "99.99"}, status=400)
         self.assertFalse(self.env["account.move"].search([("x_care_id", "=", "care-invoice")]))
@@ -194,6 +205,14 @@ class TestCareConnector(AccountTestInvoicingHttpCommon):
         self.assertEqual(self.env["account.move"].browse(cancelled["id"]).state, "cancel")
         self.assertEqual(cancelled, self._call("/api/account/move/return", payload)["invoice"])
 
+    def test_same_charge_needs_cancellation_before_reissue(self):
+        original = self._call("/api/account/move", self.invoice)["invoice"]
+        replacement = {**self.invoice, "x_care_id": "replacement"}
+        self._call("/api/account/move", replacement, status=400)
+        self._call("/api/account/move/return", {"x_care_id": self.invoice["x_care_id"]})
+        reissued = self._call("/api/account/move", replacement)["invoice"]
+        self.assertNotEqual(original["id"], reissued["id"])
+
     def test_changed_payload_cannot_overwrite_posted_invoice(self):
         invoice = self._call("/api/account/move", self.invoice)["invoice"]
         self._call("/api/account/move", {**self.invoice, "care_total": "101"}, status=400)
@@ -225,6 +244,24 @@ class TestCareConnector(AccountTestInvoicingHttpCommon):
         self._call("/api/account/move", self.invoice)
         self._call("/api/account/move/payment", {**self.payment, "amount": "101"}, status=400)
         self.assertFalse(self.env["account.payment"].search([("x_care_id", "=", "care-payment")]))
+
+    def test_payment_precision_preserves_split_tender_and_advances(self):
+        self._call("/api/account/move", self.invoice)
+        path = "/api/account/move/payment"
+        for changes in (
+            {"amount": "0.005"},
+            {"amount": "100.000001"},
+            {"amount": "1.234", "journal_x_care_id": None},
+            {"amount": "0.015", "journal_x_care_id": None, "payment_mode": "send"},
+        ):
+            with self.subTest(changes=changes):
+                self._call(path, {**self.payment, **changes}, status=400)
+        self.assertFalse(self.env["account.payment"].search([("x_care_id", "=", "care-payment")]))
+        for key, amount in (("first", "12.340000"), ("second", "87.66")):
+            payload = {**self.payment, "x_care_id": key, "amount": amount}
+            receipt = self._call(path, payload)["payment"]
+            self.assertEqual(self.env["account.payment"].browse(receipt["id"]).amount, float(amount))
+            self.assertEqual(self._call(path, payload)["payment"], receipt)
 
     def test_manual_receipts_cannot_pay_the_invoice_twice(self):
         self.inbound_payment_method_line.payment_account_id = False

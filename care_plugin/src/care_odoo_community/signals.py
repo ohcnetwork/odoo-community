@@ -90,6 +90,8 @@ def protect_exported_payment(sender, instance, raw, update_fields, **kwargs):
         "target_invoice",
         "facility",
         "amount",
+        "tendered_amount",
+        "returned_amount",
         "issuer_type",
         "is_credit_note",
         "reconciliation_type",

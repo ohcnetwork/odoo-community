@@ -23,6 +23,7 @@ from care_odoo_community.inventory.sync import flush_moves, reconcile
 from care_odoo_community.inventory.tasks import send_stock_moves
 from care_odoo_community.models import OdooStock, StockMove
 from care_odoo_community.settings import plugin_settings
+from care_odoo_community.tests.stock_fakes import FakeReservations
 
 
 class InventoryTests(TestCase):
@@ -31,7 +32,9 @@ class InventoryTests(TestCase):
             switch = patch.object(plugin_settings, f"CARE_ODOO_{flag}", value)
             switch.start()
             self.addCleanup(switch.stop)
-        api = patch.object(OdooConnector, "call_api")
+        self.enterContext(patch.object(plugin_settings, "CARE_ODOO_REQUIRE_PRESCRIPTION", False))
+        self.odoo = FakeReservations()
+        api = patch.object(OdooConnector, "call_api", side_effect=self.odoo)
         self.api = api.start()
         self.addCleanup(api.stop)
 
@@ -164,6 +167,7 @@ class InventoryTests(TestCase):
     def test_dispense_retry_keeps_event_and_blocks_later_moves_until_confirmation(self):
         dispense = self.dispense()
         self.dispense()
+        self.api.reset_mock()
         self.api.side_effect = OdooConnectionError("offline")
         with self.assertRaises(OdooConnectionError):
             flush_moves()
@@ -187,13 +191,15 @@ class InventoryTests(TestCase):
         self.assertEqual(self.api.call_count, 2)
         self.assertEqual(self.api.call_args.args[1], body)
         self.assert_stock(8)
-        self.api.side_effect = lambda endpoint, data, **kwargs: {"event_id": data["event_id"]}
+        self.api.reset_mock()
+        self.api.side_effect = self.odoo
         self.assertEqual(flush_moves(), 2)
         self.assertEqual(flush_moves(), 0)
         self.assertFalse(StockMove.objects.filter(sent_at=None).exists())
 
     def test_older_snapshot_never_restores_dispensed_units(self):
         def dispense_during_read(endpoint, data, **kwargs):
+            self.api.side_effect = self.odoo
             self.dispense()
             StockMove.objects.update(sent_at=timezone.now())
             return {"items": [self.line]}
@@ -228,7 +234,8 @@ class InventoryTests(TestCase):
         self.assertEqual(
             {m.event_id: m.quantity for m in moves}, {f"{ref}:cancel_return": qty for ref, qty in refs.items()}
         )
-        self.api.side_effect = lambda endpoint, data, **kwargs: {"event_id": data["event_id"]}
+        self.api.reset_mock()
+        self.api.side_effect = self.odoo
         # One outbox read plus one acknowledgement per move, including split returns.
         with self.assertNumQueries(7):
             self.assertEqual(flush_moves(), 6)
@@ -328,7 +335,8 @@ class InventoryTests(TestCase):
         with self.assertRaisesMessage(ValidationError, "Wait for Odoo"):
             self.dispense(2)
         self.assertEqual(StockMove.objects.count(), 2)
-        self.api.side_effect = lambda endpoint, data, **kwargs: {"event_id": data["event_id"]}
+        self.api.reset_mock()
+        self.api.side_effect = self.odoo
         flush_moves()
         self.dispense(2)
         self.assert_stock(2)
@@ -394,3 +402,117 @@ class InventoryTests(TestCase):
             reconcile()
         self.assert_stock(12)
         self.assertEqual(InventoryItem.objects.count(), 1)
+
+    def test_no_patient_issue_when_odoo_cannot_reserve(self):
+        for response in (
+            OdooConnectionError("offline"),
+            OdooError("no units"),
+            {},
+            {"state": "done"},
+            {"event_id": "different", "move_id": 9, "state": "assigned", "available": "9"},
+        ):
+            with self.subTest(response=response):
+                self.api.side_effect = [response]
+                with self.assertRaises(OdooError), transaction.atomic():
+                    self.dispense(3)
+                self.assertFalse(MedicationDispense.objects.exists())
+                self.assertFalse(StockMove.objects.exists())
+                self.assert_stock(12)
+
+    def test_preparation_rechecks_exact_move_before_handover(self):
+        prepared = self.dispense(5, status="preparation")
+        hold = StockMove.objects.get()
+        self.assertEqual(hold.action, "hold_dispense")
+        self.assertEqual(hold.reserved_move_id, 100)
+        self.assertIsNotNone(hold.sent_at)
+        self.assertEqual(flush_moves(), 0)
+        self.assert_stock(7)
+        prepared.status = "completed"
+        for result in [
+            OdooConnectionError("offline"),
+            OdooError("withdrawn"),
+            {"event_id": hold.event_id, "state": "assigned", "move_id": 101, "available": "7"},
+        ]:
+            self.api.side_effect = [result]
+            with self.assertRaises(OdooError), transaction.atomic():
+                self.view(MedicationDispenseViewSet).perform_update(prepared)
+            self.assertEqual(MedicationDispense.objects.get().status, "preparation")
+            self.assertEqual(StockMove.objects.get().action, "hold_dispense")
+            self.assert_stock(7)
+        self.api.side_effect = self.odoo
+        self.view(MedicationDispenseViewSet).perform_update(prepared)
+        self.assertEqual(StockMove.objects.get().action, "dispense")
+        self.assertEqual(StockMove.objects.get().reserved_move_id, 100)
+        self.assert_stock(7)
+        self.assertEqual(flush_moves(), 1)
+        self.assertEqual(flush_moves(), 0)
+
+    def test_direct_handover_requires_matching_done_acknowledgement(self):
+        dispense = self.dispense()
+        event = StockMove.objects.get()
+        self.assertEqual(event.event_id, f"{dispense.external_id}:dispense")
+        self.assertIsNone(event.sent_at)
+        self.assertEqual(event.reserved_move_id, 100)
+        self.assertEqual(self.api.call_args.args[0], "api/care/inventory/reserve")
+        for move_id, state in [(True, "done"), (101, "done"), (100, "assigned"), (100, "cancel")]:
+            self.api.side_effect = [{"move_id": move_id, "state": state, "event_id": event.event_id}]
+            self.assertEqual(flush_moves(), 0)
+        self.assert_stock(10)
+        self.api.side_effect = self.odoo
+        self.assertEqual(flush_moves(), 1)
+        self.assertEqual(self.api.call_args.args[0], "api/care/inventory/move")
+        self.assert_stock(10)
+
+    def test_snapshot_validates_patient_hold_and_never_deducts_twice(self):
+        prepared = self.dispense(5, status="preparation")
+        hold = {**self.api.call_args.args[1], "move_id": 100}
+        self.assertEqual(hold["dispense_id"], str(prepared.external_id))
+        self.line["quantity"] = "7"
+        for holds in [[hold], [], [{**hold, "move_id": 101}], [{**hold, "quantity": "4"}], [hold]]:
+            self.api.return_value = {"items": [self.line], "reservations": holds}
+            reconcile()
+            valid = holds == [hold]
+            self.assert_stock(7 if valid else 0)
+            self.assertEqual(bool(OdooStock.objects.get().synced_at), valid)
+        for malformed in [{**hold, "dispense_id": str(uuid4())}, {**hold, "destination_id": str(uuid4())}]:
+            self.api.return_value = {"items": [self.line], "reservations": [malformed]}
+            with self.assertRaises(OdooError):
+                reconcile()
+        self.assertEqual(StockMove.objects.count(), 1)
+
+    def test_disconnected_preparation_release_waits_for_odoo_and_refresh(self):
+        dispense = self.dispense(4, status="preparation")
+        dispense.status = "cancelled"
+        self.view(MedicationDispenseViewSet).perform_update(dispense)
+        release = StockMove.objects.get()
+        self.assertEqual(release.action, "release_dispense")
+        self.assertEqual(release.event_id, f"{dispense.external_id}:dispense")
+        self.assert_stock(8)
+        self.api.side_effect = [OdooConnectionError("offline")]
+        with self.assertRaises(OdooConnectionError):
+            flush_moves()
+        self.assert_stock(8)
+        self.api.side_effect = self.odoo
+        self.api.reset_mock()
+        self.assertEqual(send_stock_moves(self.item.pk), 1)
+        self.assertEqual(
+            [c.args[0] for c in self.api.call_args_list], ["api/care/inventory/release", "api/care/inventory/snapshot"]
+        )
+        self.assert_stock(12)
+
+    def test_rolled_back_issue_recovers_only_orphaned_move(self):
+        with transaction.atomic():
+            self.dispense(3)
+            hold = {**self.api.call_args.args[1], "move_id": 100}
+            transaction.set_rollback(True)
+        self.assertFalse(StockMove.objects.exists())
+        self.api.return_value = {"items": [{**self.line, "quantity": "9"}], "reservations": [hold]}
+        self.assertEqual(reconcile()["pending"], 1)
+        release = StockMove.objects.get()
+        self.assertEqual(release.action, "release_dispense")
+        self.assertEqual(release.reserved_move_id, 100)
+        self.assert_stock(9)
+        self.api.return_value = {"items": [self.line], "reservations": []}
+        self.assertEqual(reconcile()["sent"], 1)
+        self.assert_stock(12)
+        self.assertFalse(MedicationDispense.objects.exists())

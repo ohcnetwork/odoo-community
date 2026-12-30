@@ -10,7 +10,7 @@ from odoo.tests import TransactionCase, tagged
 
 from odoo.addons.care_connector.authentication.authenticate_user import CareError
 
-from ..controllers import Movement, Stores, Transfer
+from ..controllers import Movement, Reservation, Stores
 from ..knowledge import KnowledgeRequest
 
 
@@ -146,10 +146,10 @@ class TestHospitalInventory(TransactionCase):
         }
         source = str(uuid4())
         if dispense:
-            return Movement.model_validate(
+            return Reservation.model_validate(
                 {**common, "dispense_id": source, "event_id": f"{source}:dispense"}
             )
-        return Transfer.model_validate(
+        return Reservation.model_validate(
             {
                 **common,
                 "destination_id": self.emergency.location_uuid,
@@ -170,7 +170,7 @@ class TestHospitalInventory(TransactionCase):
             self.assertEqual(row["quantity"], "0.000000")
             self.assertLess(row["removal_date"], row["expiration_date"])
         with self.subTest("dispense"), self.assertRaises(CareError):
-            self.events._apply(self.request(1, dispense=True))
+            self.events._reserve(self.request(1, dispense=True))
         with self.subTest("transfer"), self.assertRaises(CareError):
             self.events._reserve(self.request(1))
 
@@ -201,6 +201,7 @@ class TestHospitalInventory(TransactionCase):
         self.assertEqual(ward["quantity"], "12.000000")
         self.assertEqual(central["product_id"], ward["product_id"])
         dispense = self.request(5, dispense=True, store=self.emergency)
+        self.events._reserve(dispense)
         issue = self.events._apply(dispense)
         self.assertEqual(self.row(self.emergency)["quantity"], "7.000000")
         self.assertEqual(self.row(self.pharmacy), central)
@@ -241,6 +242,7 @@ class TestHospitalInventory(TransactionCase):
         self.receive(self.pharmacy, 1)
         self.receive(self.emergency, 1)
         issue = self.request(2, dispense=True, store=self.emergency)
+        self.events._reserve(issue)
         self.events._apply(issue)
         delivery = self.request(7)
         hold = self.events._reserve(delivery)
@@ -261,7 +263,7 @@ class TestHospitalInventory(TransactionCase):
         for store in (self.pharmacy, self.emergency):
             self.assertEqual(self.row(store)["quantity"], "0.000000")
             with self.assertRaises(CareError):
-                self.events._apply(self.request(1, dispense=True, store=store))
+                self.events._reserve(self.request(1, dispense=True, store=store))
         stock = self.env["stock.quant"]._care_loose_stock(self.product, self.emergency.location_id, self.lot)
         self.assertEqual(stock.quantity, 11)
 
@@ -296,7 +298,7 @@ class TestHospitalInventory(TransactionCase):
         self.assertEqual(self.row(self.pharmacy)["quantity"], "0.000000")
         self.assertEqual(self.events._reserve(request)._reservation_response()["available"], "0.000000")
         with self.assertRaises(CareError):
-            self.events._apply(self.request(1, dispense=True))
+            self.events._reserve(self.request(1, dispense=True))
         self.assertEqual(self.events._apply(request), hold)
         self.assertEqual(self.row(self.pharmacy)["quantity"], "0.000000")
         self.assertEqual(self.row(self.emergency)["quantity"], "8.000000")
@@ -340,3 +342,24 @@ class TestHospitalInventory(TransactionCase):
         self.assertEqual(corrected["product_id"], waiting["product_id"])
         self.assertEqual(corrected["quantity"], "24.000000")
         self.assertEqual(self.row(self.pharmacy), good)
+
+    def test_ward_and_patient_compete_for_one_batch(self):
+        self.receive(self.pharmacy, 1)
+        transfer = self.request(8)
+        patient = self.request(4, dispense=True)
+        ward_hold = self.events._reserve(transfer)
+        with self.assertRaises(CareError):
+            self.events._reserve(self.request(5, dispense=True))
+        patient_hold = self.events._reserve(patient)
+        self.assertEqual(self.row(self.pharmacy)["quantity"], "0.000000")
+        reservations = {row["move_id"]: row for row in self.events._reservations()}
+        self.assertEqual(reservations[patient_hold.move_id.id]["dispense_id"], str(patient.dispense_id))
+        self.assertNotIn("order_id", reservations[patient_hold.move_id.id])
+        self.assertEqual(reservations[ward_hold.move_id.id]["order_id"], str(transfer.order_id))
+        self.assertNotIn("dispense_id", reservations[ward_hold.move_id.id])
+        self.events._apply(transfer)
+        self.assertEqual(self.row(self.emergency)["quantity"], "8.000000")
+        self.assertEqual(self.row(self.pharmacy)["quantity"], "0.000000")
+        self.assertEqual(self.events._apply(patient), patient_hold)
+        self.assertFalse(self.events._reservations())
+        self.assertEqual(self.row(self.pharmacy)["quantity"], "0.000000")

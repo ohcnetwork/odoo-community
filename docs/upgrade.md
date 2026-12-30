@@ -6,6 +6,26 @@ Keep `care_theme` in the add-ons path. On a copy of an existing database, upgrad
 
 The theme is independent of billing, inventory and staff synchronization. To use Odoo's standard appearance, set `ODOO_THEME=false` and uninstall the theme through Odoo. Changing the flag alone leaves an installed theme in place.
 
+## Upgrade from 0.5.1 to 0.6.0
+
+1. Rehearse on copies of both systems. Pause new writes. Finish or cancel existing preparations using the old version. It could already have posted them as issued stock. Resolve transfers, drain the movement queue, reconcile shelf counts, stop workers and Beat, and take coordinated backups of both databases and the Odoo filestore. The migration cannot infer a reservation from an older issue.
+2. Before upgrading, run the duplicate-charge check below. Replace the Odoo add-ons and, with the server stopped, run `odoo -d DATABASE -u care_connector,care_inventory --stop-after-init`. Verify **CARE Connector 20.0.2.4.0** and **CARE Pharmacy Inventory 20.0.2.3.0**. Restart Odoo. Keep CARE writes paused during the upgrade. Older clients can no longer post new patient issues without a reservation.
+3. Install the **0.6.0** wheel on every CARE process. Run `python manage.py migrate` and confirm `0009_dispense_reservations`. Review [prescription and custody settings](../care_plugin/README.md) with the pharmacy lead. Plan for two staff logins per transfer. Review any prior partial fills against the original prescription before supplying further medication.
+4. Run `python manage.py sync_odoo_inventory` and `python manage.py check_odoo_sync --json`. Confirm the company, the dispense reservation capability, the open holds and the free quantity per lot. Restart workers and one Beat scheduler. Deploy the [companion CARE frontend changes](hospital-shift.md) for status, date and action controls.
+5. Run the [acceptance checks](inventory-care.md#acceptance-check) with test stock. Confirm a second counter cannot use held stock even before the worker runs. Reopen staff access only after reconciling. For rollback, freeze writes, account for all intervening reservations and financial records and restore both systems together.
+
+The new Odoo index allows a CARE charge on one posted invoice per company. On the Odoo rehearsal database, check for historic duplicate lines. If rows are returned, reconcile the originals, reversals and reissues with accounting before upgrading. Preserve the ledger and the CARE references.
+
+```sql
+SELECT company_id, x_care_id, COUNT(*)
+FROM account_move_line
+WHERE parent_state = 'posted' AND x_care_id IS NOT NULL
+GROUP BY company_id, x_care_id
+HAVING COUNT(*) > 1;
+```
+
+Before reopening billing, [verify amounts and rounding](community.md#check-an-invoice-from-the-pharmacy). New invoices carry pre-rounding line totals. Events frozen on an earlier server retain their original payloads and final-total check.
+
 ## Upgrade from 0.5.0 to 0.5.1
 
 1. Rehearse on copies of both databases. Pause writes and scheduled jobs, drain queued movements and record open reservations. Take coordinated backups of CARE, Odoo and the filestore. For older releases, also apply the cutover precautions below, especially for transfers created before 0.5.0.
@@ -13,7 +33,7 @@ The theme is independent of billing, inventory and staff synchronization. To use
 3. Install the **0.5.1** wheel on every CARE process and run `python manage.py migrate`. Verify `0008_stock_removal_date`. Run `python manage.py sync_odoo_inventory` and `python manage.py check_odoo_sync --json`. Check removal dates, expiry, quantities and open holds before restarting workers, Beat and staff access.
 4. Review earlier supplier returns with identical source and destination locations against the vendor record and physical stock. Review past dispenses linked to orders for a different patient, facility or counter with the pharmacy lead. The upgrade does not rewrite completed transfers, patient records or accounting history. Use the hospital's documented correction process.
 
-See the [hospital shift checks](hospital-shift.md) for the failure cases and recovery drills. For rollback, stop writes, reconcile intervening activity and restore both databases, filestore and software together.
+See the [hospital shift checks](hospital-shift-0.5.1.md) for the failure cases and recovery drills. For rollback, stop writes, reconcile intervening activity and restore both databases, filestore and software together.
 
 ## Upgrade from 0.4.0 to 0.5.0
 

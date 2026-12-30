@@ -18,6 +18,8 @@ class StockMove(models.Model):
 
     class Action(models.TextChoices):
         DISPENSE = "dispense"
+        HOLD_DISPENSE = "hold_dispense"
+        RELEASE_DISPENSE = "release_dispense"
         CANCEL = "cancel"
         RETURN = "return"
         CANCEL_RETURN = "cancel_return"
@@ -53,12 +55,17 @@ class StockMove(models.Model):
                 condition=models.Q(action__in=["reserve", "transfer", "release"]),
                 name="care_odoo_transfer_lifecycle",
             ),
+            models.UniqueConstraint(
+                fields=["source_id"],
+                condition=models.Q(action__in=["hold_dispense", "dispense", "release_dispense"]),
+                name="care_odoo_dispense_lifecycle",
+            ),
             models.CheckConstraint(
                 condition=(
-                    ~models.Q(action__in=["reserve", "release"])
+                    ~models.Q(action__in=["reserve", "release", "hold_dispense", "release_dispense"])
                     | (
                         models.Q(reserved_move_id__isnull=False)
-                        & (~models.Q(action="reserve") | models.Q(sent_at__isnull=False))
+                        & (~models.Q(action__in=["reserve", "hold_dispense"]) | models.Q(sent_at__isnull=False))
                     )
                 ),
                 name="care_odoo_confirmed_reservation",
@@ -74,7 +81,7 @@ class StockMove(models.Model):
                     & ~models.Q(stock=models.F("destination"))
                 )
                 | models.Q(
-                    action__in=["dispense", "cancel", "return", "cancel_return"],
+                    action__in=["dispense", "hold_dispense", "release_dispense", "cancel", "return", "cancel_return"],
                     destination__isnull=True,
                     order_id__isnull=True,
                     dispense_id__isnull=False,
@@ -94,6 +101,8 @@ class StockMove(models.Model):
             token = uuid5(self.source_id, str(self.dispense_id))
         if self.action in (self.Action.RESERVE, self.Action.RELEASE):
             return f"{token}:transfer"
+        if self.action in (self.Action.HOLD_DISPENSE, self.Action.RELEASE_DISPENSE):
+            return f"{token}:dispense"
         return f"{token}:{self.action}"
 
 

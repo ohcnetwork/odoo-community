@@ -14,6 +14,8 @@ class InvoiceItem(CareRequest):
     product_data: ProductData
     quantity: float
     sale_price: float
+    care_subtotal: float | None = Field(default=None, ge=0)
+    care_line_total: float | None = Field(default=None, ge=0)
     x_care_id: Identifier
     discounts: list[InvoiceDiscounts] | None = None
 

@@ -10,7 +10,7 @@
   </div>
   <div class="oe_row oe_spaced">
     <div class="oe_span4"><h3>01 &nbsp; Receive</h3><p>Choose the CARE store under Deliver To. Validate the purchase receipt in Odoo. The next sync creates the batch in CARE automatically.</p></div>
-    <div class="oe_span4"><h3>02 &nbsp; Dispense</h3><p>CARE shows unreserved whole units. A recorded issue reduces the CARE balance and queues one Odoo movement for that dispense.</p></div>
+    <div class="oe_span4"><h3>02 &nbsp; Dispense</h3><p>CARE reserves the exact batch and quantity in Odoo before accepting a patient issue. Handover completes that move. Cancelling a preparation releases the stock.</p></div>
     <div class="oe_span4"><h3>03 &nbsp; Reconcile</h3><p>Follow issues, patient returns and reversals in Dispensing history. Open the matching CARE dispense or return from its Odoo stock move. Retry a movement safely using the same event identifier.</p></div>
   </div>
   <div class="oe_row oe_spaced">

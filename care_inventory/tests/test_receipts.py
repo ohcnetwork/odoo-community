@@ -11,7 +11,7 @@ from odoo.tests import TransactionCase, tagged
 
 from odoo.addons.care_connector.authentication.authenticate_user import CareError
 
-from ..controllers import Movement, Stores, Transfer
+from ..controllers import Movement, Reservation, Stores
 from ..knowledge import KnowledgeRequest
 
 
@@ -171,10 +171,10 @@ class TestAutomaticReceipts(TransactionCase):
         with self.assertRaises(CareError):
             apply(destination_id=str(uuid4()))
         with self.assertRaises(CareError):
-            self.events._reserve(Transfer.model_validate({**payload, "quantity": "21"}))
+            self.events._reserve(Reservation.model_validate({**payload, "quantity": "21"}))
         with self.assertRaises(CareError):
             apply()
-        request = Transfer.model_validate(payload)
+        request = Reservation.model_validate(payload)
         held = self.events._reserve(request)
         self.assertEqual(held, self.events._reserve(request))
         self.assertEqual(held.move_state, "assigned")
@@ -229,7 +229,7 @@ class TestAutomaticReceipts(TransactionCase):
 
     def transfer_request(self, quantity):
         source, target = self.locations
-        return Transfer.model_validate(
+        return Reservation.model_validate(
             {
                 "facility_id": self.facility,
                 "location_id": source,
@@ -249,7 +249,7 @@ class TestAutomaticReceipts(TransactionCase):
             "event_id": request.event_id.replace(":transfer", ":cancel_transfer"),
         }
         with self.assertRaises(RequestError):
-            Transfer.model_validate(reverse)
+            Reservation.model_validate(reverse)
         with self.assertRaises(CareError):
             self.events._release(request)
         self.destination.suspended = True
@@ -313,7 +313,7 @@ class TestAutomaticReceipts(TransactionCase):
         self.assertFalse(line.owner_id)
         with self.assertRaises(CareError):
             self.events._reserve(request.model_copy(update={"event_id": f"{uuid4()}:transfer"}))
-        second = Transfer.model_validate(
+        second = Reservation.model_validate(
             {**request.model_dump(), "event_id": f"{uuid4()}:transfer", "quantity": "3"}
         )
         self.assertEqual(self.events._reserve(second)._reservation_response()["available"], "0.000000")
@@ -335,9 +335,7 @@ class TestAutomaticReceipts(TransactionCase):
             line.unlink,
             line._action_done,
             lambda: move.write({"picked": True}),
-            lambda: move.with_context(_care_transfer=True, _care_transfer_move_id=move.id).write(
-                {"quantity": 7}
-            ),
+            lambda: move.with_context(_care_reservation=True, _care_move_id=move.id).write({"quantity": 7}),
             lambda: line.write({"quantity": 3}),
             lambda: line.copy({"move_id": move.id}),
             lambda: self.env["stock.quant"]._update_reserved_quantity(
@@ -378,7 +376,7 @@ class TestAutomaticReceipts(TransactionCase):
             move._action_done()
             return move
 
-        with self.assertRaisesRegex(ValidationError, "reserved for a CARE transfer"):
+        with self.assertRaisesRegex(ValidationError, "reserved by CARE"):
             native_move(3)
         self.assertEqual(native_move(2).state, "done")
         self.assertEqual(held._reservation_response()["available"], "0.000000")

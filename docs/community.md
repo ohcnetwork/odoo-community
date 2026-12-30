@@ -21,7 +21,7 @@ python manage.py sync_odoo_inventory
 python manage.py check_odoo_sync
 ```
 
-5. Start the API, workers and one Beat scheduler. Each minute the workers retry billing, service catalog and stock movements, check stores and Product Knowledge, and refresh dispensing balances. Use `python manage.py check_odoo_sync --json` to find failed deliveries, disabled queues with pending work, stale stock, permissions, rounding, journals and missing links. The check exits nonzero on detected problems. Compare the reported company and currency against the intended deployment and verify that pending counts drain.
+5. Start the API, workers and one Beat scheduler. The stock worker requests a fresh balance after a transfer or preparation release is acknowledged. Each minute the workers retry billing, service catalog and stock movements, check stores and Product Knowledge, and refresh dispensing balances. Use `python manage.py check_odoo_sync --json` to find failed deliveries, disabled queues with pending work, stale stock, permissions, rounding, journals and missing links. The check exits nonzero on detected problems. Compare the reported company and currency against the intended deployment and verify that pending counts drain.
 
 ### Receive stock for dispensing
 
@@ -30,7 +30,7 @@ For inventory alone, set `CARE_ODOO_INVENTORY_SYNC=true` and run `python manage.
 1. Create active Product Knowledge with a defined base unit in CARE. Sync creates one lot-tracked stock variant in Odoo for each active definition. Check the **CARE** tab on the stock product.
 2. Check **CARE Pharmacy → Dispensing locations**. Each new eligible CARE store receives a dedicated shelf and receipt operation. Stores with native nonzero balances or open orders are skipped and reconsidered on later runs. Once a facility has a connected store, create new batches for that facility by receiving them in Odoo.
 3. In Odoo Purchase, choose that store's **Deliver To** operation. Record the lot and manufacturer’s expiry, then validate receipt. Alternatively, receive centrally and transfer loose units to the shelf. After the next sync, verify the CARE Product and its available quantity. Assign a CARE billing charge separately if required.
-4. Follow the [inventory acceptance check](inventory-care.md#acceptance-check) before reopening the pharmacy. Use CARE for patient issues and returns. A [CARE internal transfer](inventory-care.md#internal-transfers-in-care) between two linked stores in the same facility reserves the exact lot in Odoo at dispatch and completes the same stock move on acceptance.
+4. Follow the [inventory acceptance check](inventory-care.md#acceptance-check) before reopening the pharmacy. Use CARE for patient issues and returns. Saving a dispense requires an immediate Odoo reservation. Handover completes the assigned move. Keep the connection online and [review the prescription controls](inventory-care.md#dispensing-and-patient-returns). A [CARE internal transfer](inventory-care.md#internal-transfers-in-care) between two linked stores in the same facility reserves the exact lot in Odoo at dispatch and completes the same stock move on acceptance.
 
 ### Use the CARE workspace
 
@@ -79,9 +79,17 @@ Use one currency for the CARE deployment and the Odoo company. CARE sends numeri
 
 Before enabling billing, compare the currency on a CARE invoice, receipt and printout with the Odoo company and journals. The reference CARE frontend at `b88e9ff9e` formats amounts in INR in `src/components/ui/monetary-display.tsx`. A non-INR deployment needs a frontend and templates that display the intended currency. Changing the Odoo localization alone leaves the CARE display unchanged.
 
+### Check an invoice from the pharmacy
+
+1. Verify the CARE Product has the correct Charge Item Definition. The stock variant follows Product Knowledge. The financial line uses the applied charge, its service definition and its own CARE charge ID. A dispense creates no second sale order or warehouse issue in Odoo when billing runs.
+2. Issue the CARE draft. Compare each Odoo invoice line to its applied quantity, unit price, discounts and tax before checking the final rounded amount. Applied surcharges are included in the line's pre-discount unit price. A later catalog edit cannot change a queued invoice. Odoo refuses a second posted use of the same charge in that company. Cancel an unpaid invoice before correcting it.
+3. Collect the patient's payment against that invoice. A cash tender of 5 with change of 2 contributes 3. Settle any remainder with a second completed receipt. Confirm the actual journals, the receivable and the links to CARE. An advance remains unallocated. A payment with a missing specified invoice cannot become an advance.
+4. For usable returns, confirm the batch first. Check the CARE credit note against the original charge. CARE compares the billed units, account, applied base, surcharges, discounts and tax. It checks aggregate issued and balanced credits for the same sales, including mixed-invoice returns. It stops a credit that would exceed the original invoice total after rounding. Resolve the discrepancy with billing and recheck the recorded stock return before completing the order. Never repeat the physical return to correct its price. Refund only against the correct credit note.
+5. Compare total refunds and collections, including cumulative rounding across partial returns. A payment already matched in Odoo cannot be cancelled through the connector. The accountant must review the bank or cash record, undo a match only when justified and retry the original event. Check the new outstanding balance. The queue holds later billing events for that account during an unresolved error.
+
 ### Rounding
 
-CARE uses two decimal places for accounting and defaults to **zero decimal places for the final invoice total**. With that configuration select **Settings → CARE → Invoice rounding** and a company cash rounding rule with precision `1.00`, method **Nearest**, strategy **Add a rounding line**, and approved gain and loss accounts. An amount of 8.40 then posts as 8.00 with a separate rounding line. If `INVOICE_FINAL_AMOUNT_PRECISION` already matches the currency precision, ordinary currency rounding normally suffices. Verify the actual settings and representative credit notes and tax-inclusive bills. A total mismatch stays pending for review.
+CARE uses two decimal places for accounting and defaults to **zero decimal places for the final invoice total**. With that configuration select **Settings → CARE → Invoice rounding** and a company cash rounding rule with precision `1.00`, method **Nearest**, strategy **Add a rounding line**, and approved gain and loss accounts. An amount of 8.40 then posts as 8.00 with a separate rounding line. If `INVOICE_FINAL_AMOUNT_PRECISION` already matches the currency precision, ordinary currency rounding normally suffices. Verify the actual settings and representative credit notes and tax-inclusive bills. Configure per-line tax rounding to match CARE. If global tax rounding changes the invoice's tax, the new connector rejects the difference even when the rounded invoice total matches. Amounts on payments must be exactly representable at the accounting and currency precision. Reconcile the payment method and the entered amount before retrying.
 
 ## Local trial
 

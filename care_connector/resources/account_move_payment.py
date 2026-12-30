@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from ..authentication.authenticate_user import CareError
 from .common import (
     by_care_id,
@@ -78,6 +80,15 @@ class InvoicePaymentUtility:
 
     @classmethod
     def get_or_create_invoice_payment(cls, env, data):
+        currency = env.company.currency_id
+        amount = float(data.amount)
+        # CARE records up to six decimals. Rounding each tender independently can
+        # make two valid-looking payment lines settle a different combined amount.
+        if (
+            data.amount % Decimal(str(currency.rounding))
+            or Decimal(str(currency.round(amount))) != data.amount
+        ):
+            raise CareError("Payment must be an exact multiple of the company currency's rounding unit")
         payment, fingerprint = document_identity(env, "account.payment", data)
         links = document_link_values(data)
         if (
@@ -104,13 +115,10 @@ class InvoicePaymentUtility:
             **cls._counter_values(env, data.counter_data, journal),
         }
         values = {
-            "amount": data.amount,
+            "amount": amount,
             "journal_id": journal.id,
             "payment_method_line_id": method.id,
         }
-        currency = env.company.currency_id
-        if currency.is_zero(data.amount):
-            raise CareError("Payment is below the currency's minimum unit")
         if data.journal_x_care_id:
             invoice = by_care_id(env, "account.move", data.journal_x_care_id)
             expected_type = "out_invoice" if direction == "inbound" else "out_refund"
@@ -134,7 +142,7 @@ class InvoicePaymentUtility:
             if any(p.currency_id != currency or len(p.invoice_ids) != 1 for p in unposted):
                 raise CareError("Resolve unapplied payments in Odoo before collecting against this invoice")
             balance = invoice.amount_residual - sum(unposted.mapped("amount"))
-            if currency.compare_amounts(data.amount, balance) > 0:
+            if currency.compare_amounts(amount, balance) > 0:
                 raise CareError("Payment exceeds this invoice's outstanding balance")
             wizard = (
                 env["account.payment.register"]
@@ -151,7 +159,7 @@ class InvoicePaymentUtility:
                 or payment.payment_type != direction
                 or payment.payment_method_line_id != method
                 or payment.currency_id != currency
-                or currency.compare_amounts(payment.amount, data.amount)
+                or currency.compare_amounts(payment.amount, amount)
             ):
                 raise CareError("Odoo could not register this payment exactly")
             payment.write(metadata)

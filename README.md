@@ -6,7 +6,7 @@ The Compose setup includes [CARE Theme](care_theme/README.rst). Its app launcher
 
 For [pharmacy setup](docs/inventory-care.md), run `python manage.py sync_odoo_inventory` after enabling inventory sync. The plugin creates stock products and receiving destinations for eligible CARE stores. In Odoo **Purchase**, choose the CARE destination under **Deliver To**, enter the lot and expiry and validate the receipt. The next sync creates the CARE batch. Two strips of ten tablets become 20 loose tablets. No product or lot IDs need to be copied.
 
-Review the [hospital shift rehearsal](docs/hospital-shift.md) and [upgrade instructions](docs/upgrade.md) before a pilot.
+Review the [hospital shift rehearsal](docs/hospital-shift.md), [cashier checks](docs/community.md#check-an-invoice-from-the-pharmacy) and [upgrade instructions](docs/upgrade.md) before a pilot. The [companion frontend changes](docs/hospital-shift.md#install-the-companion-care-frontend) show pending confirmations and restrict purchasing at linked stores.
 
 Open an Odoo invoice or payment and choose **Open in CARE** to see the original document. **View billing account** opens the matching account. Staff can search by the CARE invoice number, payment reference or UUID. Patients, catalog entries and dispensing movements have links to their corresponding CARE records.
 
@@ -16,12 +16,12 @@ Open an Odoo invoice or payment and choose **Open in CARE** to see the original 
 | Purchase orders, receipts and supplier returns | Odoo | Batch, expiry and available loose units on each dispensing shelf |
 | Warehouse operations, reservations and counts | Odoo | Available whole units per store and lot, including zero balances |
 | Store-to-store deliveries | CARE | Reserve the exact Odoo lot at dispatch, complete the same move on receipt and credit the destination after confirmation |
-| Dispenses and usable patient returns | CARE | One stock movement per issue, return allocation or reversal, keyed by a stable event ID |
+| Dispenses and usable patient returns | CARE | Reserve the exact Odoo lot before accepting a dispense. Complete the same move at handover and track returns against the original issues |
 | Service catalog | CARE | Service definitions, prices, categories, retirement and reactivation. Odoo uses service products for billing |
 | Patient billing | CARE | Issued invoices, credit notes, completed patient payments, advances, refunds and cancellations. Odoo retains its own accounting references |
 | Staff, optional | CARE | Department memberships, staff profiles and aggregated workload |
 
-**Inventory sync is asynchronous.** Use dedicated dispensing shelves. Odoo can reject an issue if another process consumes the last available units before the movement arrives. CARE stops new dispensing against failed movements and stale snapshots. Follow the [stock cutover and recovery guide](docs/inventory-care.md).
+**Dispensing and dispatch require a live Odoo reservation.** If Odoo cannot assign all requested units, CARE refuses the issue or transfer. Preparing an order holds the units until handover or cancellation. Workers confirm movements and refresh balances after CARE commits. Keep the pharmacy online and follow the [stock cutover and recovery guide](docs/inventory-care.md).
 
 ## Components
 

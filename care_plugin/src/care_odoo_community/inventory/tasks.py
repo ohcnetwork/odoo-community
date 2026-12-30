@@ -8,7 +8,7 @@ def send_stock_moves(stock_id):
     from .sync import flush_moves
 
     if plugin_settings.CARE_ODOO_INVENTORY_SYNC:
-        return flush_moves(stock_id)
+        return flush_moves(stock_id, refresh_transfers=True)
 
 
 @shared_task

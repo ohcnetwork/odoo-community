@@ -61,3 +61,7 @@ class AccountMoveLine(models.Model):
     _care_line_unique = models.Constraint(
         "UNIQUE(move_id, x_care_id)", "This charge item already appears on this invoice."
     )
+    _care_posted_charge_unique = models.UniqueIndex(
+        "(company_id, x_care_id) WHERE parent_state = 'posted' AND x_care_id IS NOT NULL",
+        "This CARE charge is already on a posted invoice in this company.",
+    )

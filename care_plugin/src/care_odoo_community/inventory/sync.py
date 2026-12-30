@@ -47,7 +47,7 @@ class Snapshot(BaseModel):
     reservations: list[Reservation] = Field(default_factory=list)
 
 
-def flush_moves(stock_id=None):
+def flush_moves(stock_id=None, *, refresh_transfers=False):
     """A failed move blocks later moves of that item. Concurrent retries use the same Odoo event ID."""
     moves = StockMove.objects.filter(sent_at=None)
     if stock_id is not None:
@@ -73,6 +73,7 @@ def flush_moves(stock_id=None):
     )
     blocked = set()
     sent = 0
+    refresh = False
     for move in moves.iterator(chunk_size=100):
         affected = {move.stock_id}
         if move.destination_id:
@@ -80,7 +81,7 @@ def flush_moves(stock_id=None):
         if affected & blocked:
             blocked.update(affected)
             continue
-        release = move.action == StockMove.Action.RELEASE
+        release = move.action in (StockMove.Action.RELEASE, StockMove.Action.RELEASE_DISPENSE)
         endpoint = "api/care/inventory/release" if release else "api/care/inventory/move"
         try:
             response = OdooConnector.call_api(endpoint, movement_payload(move))
@@ -92,6 +93,11 @@ def flush_moves(stock_id=None):
                     and (type(response.get("move_id")) is not int or response["move_id"] != move.reserved_move_id)
                 )
                 or (release and response.get("state") != "cancel")
+                or (
+                    move.action == StockMove.Action.DISPENSE
+                    and move.reserved_move_id
+                    and response.get("state") != "done"
+                )
             ):
                 raise OdooError("Invalid stock movement acknowledgement")
         except OdooError as exc:
@@ -101,7 +107,14 @@ def flush_moves(stock_id=None):
                 raise
             blocked.update(affected)
             continue
-        sent += StockMove.objects.filter(pk=move.pk, sent_at=None).update(sent_at=timezone.now(), failed_at=None)
+        acknowledged = StockMove.objects.filter(pk=move.pk, sent_at=None).update(sent_at=timezone.now(), failed_at=None)
+        sent += acknowledged
+        if acknowledged and (move.destination_id or release):
+            refresh = True
+    # One snapshot per drained batch, including all lines of a ward receipt.
+    # A failed refresh leaves the movement acknowledged and Beat can refresh later.
+    if refresh_transfers and refresh:
+        _refresh_balances()
     return sent
 
 
@@ -215,8 +228,7 @@ def _apply_snapshot(snapshot, revisions, requested_at):
     return len(refresh) + len(new)
 
 
-def reconcile():
-    sent = flush_moves()
+def _refresh_balances():
     # Exclude unacknowledged moves before fetching. A dispense or newer snapshot during the
     # request will increment the item's revision, keeping this response from restoring stale stock.
     pending = StockMove.objects.filter(sent_at=None)
@@ -232,8 +244,13 @@ def reconcile():
         snapshot = Snapshot.model_validate(response)
     except ValidationError as exc:
         raise OdooError("Invalid stock snapshot from Odoo") from exc
-    refreshed = _apply_snapshot(snapshot, revisions, requested_at)
-    return {"sent": sent, "refreshed": refreshed, "pending": pending.count()}
+    return _apply_snapshot(snapshot, revisions, requested_at)
+
+
+def reconcile():
+    sent = flush_moves()
+    refreshed = _refresh_balances()
+    return {"sent": sent, "refreshed": refreshed, "pending": StockMove.objects.filter(sent_at=None).count()}
 
 
 def sync_inventory():

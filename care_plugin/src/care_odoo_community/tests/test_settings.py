@@ -41,3 +41,14 @@ class ConfigurationTests(SimpleTestCase):
                     self.assertFalse(plugin_settings.CARE_ODOO_BILLING_SYNC)
                     self.assertFalse(plugin_settings.CARE_ODOO_CATALOG_SYNC)
                     self.assertTrue(plugin_settings.CARE_ODOO_INVENTORY_SYNC)
+
+    def test_clinical_controls_default_on_and_exception_list_uses_uuids(self):
+        with patch.dict(
+            "os.environ", CARE_ODOO_INVENTORY_SYNC="true", CARE_ODOO_NONPRESCRIPTION_KNOWLEDGE_IDS="not-a-uuid"
+        ):
+            with override_settings(PLUGIN_CONFIGS={}):
+                with self.assertRaisesMessage(ImproperlyConfigured, "Product Knowledge UUIDs"):
+                    PluginSettings()
+        with patch.dict("os.environ", clear=True), override_settings(PLUGIN_CONFIGS={}):
+            self.assertTrue(plugin_settings.CARE_ODOO_REQUIRE_PRESCRIPTION)
+            self.assertTrue(plugin_settings.CARE_ODOO_SEPARATE_TRANSFER_STAFF)

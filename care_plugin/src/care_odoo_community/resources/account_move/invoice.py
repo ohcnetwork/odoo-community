@@ -11,6 +11,34 @@ from care_odoo_community.resources.res_partner.spec import PartnerData
 from care_odoo_community.resources.utils import format_datetime_to_local_date, get_all_discounts, taxes_for
 
 
+def _charge_amounts(charge, base):
+    # CARE applies surcharges to the base before discounts and taxes. Use
+    # persisted line amounts, including the original component rounding, for
+    # both patient invoices and negative credit-note charges.
+    amounts = {}
+    for component in charge.total_price_components or []:
+        kind = component["monetary_component_type"]
+        if kind in ("base", "surcharge", "tax", "discount"):
+            if component.get("amount") is None:
+                raise OdooError("An applied charge component has no amount")
+            amounts[kind] = amounts.get(kind, Decimal(0)) + Decimal(str(component["amount"]))
+    if (
+        any(c["monetary_component_type"] == "surcharge" for c in charge.unit_price_components)
+        and "surcharge" not in amounts
+    ):
+        raise OdooError("A surcharge needs its applied amount before invoicing")
+    price = Decimal(str(base))
+    if amounts.get("surcharge"):
+        price += amounts["surcharge"] / abs(charge.quantity)
+    if charge.total_price is None:
+        if amounts:
+            raise OdooError("An applied charge needs its total price")
+        return price, None, None
+    total = charge.total_price
+    tax = amounts.get("tax", Decimal(0))
+    return price, abs(total - tax), abs(total)
+
+
 def build_invoice_payload(invoice: Invoice) -> dict:
     """Capture the applied charges before a later cancellation can detach them."""
     if invoice.account.patient_id != invoice.patient_id:
@@ -26,9 +54,11 @@ def build_invoice_payload(invoice: Invoice) -> dict:
             raise OdooError("Invoice contains an unrelated charge")
         definition = charge.charge_item_definition
         components = charge.unit_price_components or []
-        base = next((c.get("amount") for c in components if c["monetary_component_type"] == "base"), None)
-        if base is None or not charge.quantity:
-            raise OdooError("A charge needs a base price and quantity")
+        bases = [c.get("amount") for c in components if c["monetary_component_type"] == "base"]
+        if len(bases) != 1 or bases[0] is None or not charge.quantity:
+            raise OdooError("A charge needs one base price and a quantity")
+        base = bases[0]
+        price, subtotal, total = _charge_amounts(charge, base)
         product = ProductData(
             product_name=definition.title if definition else charge.title,
             x_care_id=str(definition.external_id) if definition else f"charge-{charge.external_id}",
@@ -41,7 +71,9 @@ def build_invoice_payload(invoice: Invoice) -> dict:
             InvoiceItem(
                 product_data=product,
                 quantity=charge.quantity,
-                sale_price=base,
+                sale_price=price,
+                care_subtotal=subtotal,
+                care_line_total=total,
                 x_care_id=str(charge.external_id),
                 discounts=get_all_discounts(charge),
             )

@@ -1,5 +1,6 @@
 import os
 import re
+from uuid import UUID
 
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
@@ -23,6 +24,9 @@ DEFAULTS = {
     "CARE_ODOO_CASH_SESSIONS": False,
     "CARE_ODOO_INVENTORY_SYNC": False,
     "CARE_ODOO_STOCK_MAX_AGE_SECONDS": 300,
+    "CARE_ODOO_REQUIRE_PRESCRIPTION": True,
+    "CARE_ODOO_NONPRESCRIPTION_KNOWLEDGE_IDS": "",
+    "CARE_ODOO_SEPARATE_TRANSFER_STAFF": True,
 }
 REQUIRED_SETTINGS = ("CARE_ODOO_HOST", "CARE_ODOO_DATABASE", "CARE_ODOO_USERNAME", "CARE_ODOO_PASSWORD")
 
@@ -67,6 +71,14 @@ class PluginSettings:
             raise ImproperlyConfigured("CARE_ODOO_CASH_SESSIONS requires CARE_ODOO_BILLING_SYNC")
         if self.CARE_ODOO_INVENTORY_SYNC:
             _ = self.CARE_ODOO_STOCK_MAX_AGE_SECONDS
+            try:
+                for value in self.CARE_ODOO_NONPRESCRIPTION_KNOWLEDGE_IDS.split(","):
+                    if value.strip():
+                        UUID(value.strip())
+            except ValueError as exc:
+                raise ImproperlyConfigured(
+                    "Use comma-separated Product Knowledge UUIDs for nonprescription items"
+                ) from exc
 
     def reload(self):
         for name in DEFAULTS:

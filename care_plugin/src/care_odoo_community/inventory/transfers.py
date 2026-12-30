@@ -10,7 +10,8 @@ from django.db.models import F, Q
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
-from care_odoo_community.inventory.reservations import reserve
+from care_odoo_community.inventory.reservations import pending_credits, reserve
+from care_odoo_community.inventory.safety import validate_transfer_staff
 from care_odoo_community.inventory.tasks import send_stock_moves
 from care_odoo_community.models import OdooStock, OdooStore, StockMove
 from care_odoo_community.settings import plugin_settings
@@ -70,8 +71,7 @@ def check_available(stock, quantity, *, other_item_id=None):
     pending = StockMove.objects.filter(Q(stock_id__in=touched) | Q(destination_id__in=touched), sent_at=None)
     if pending.filter(failed_at__isnull=False).exists():
         raise ValidationError("Resolve failed Odoo stock movements before dispensing or transferring")
-    credits = pending.filter(stock=stock, action__in=[Action.CANCEL, Action.RETURN]).values_list("quantity", flat=True)
-    if item.net_content - sum(credits) < quantity:
+    if item.net_content - pending_credits(stock) < quantity:
         raise ValidationError("Wait for Odoo to confirm returned stock or refresh the available balance")
 
 
@@ -157,6 +157,7 @@ def record_transfer(instance, previous, order, update_fields):
     if status == "completed" and condition != "normal":
         raise ValidationError("Confirm usable condition before receiving stock")
     stock, target = _lock_transfer_items(order, instance.supplied_inventory_item)
+    validate_transfer_staff(instance, previous, order, status)
     if previous:
         # Direct transactional saves can race before the inventory locks were acquired.
         if not type(previous).objects.filter(pk=previous.pk, status=previous.status).exists():

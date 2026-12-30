@@ -4,7 +4,7 @@ services:
     image: postgres:17
     environment:
       POSTGRES_USER: odoo
-      POSTGRES_PASSWORD: ${ODOO_DB_PASSWORD:-odoo}
+      POSTGRES_PASSWORD: ${ODOO_DB_PASSWORD:?Set the PostgreSQL password}
       POSTGRES_DB: postgres
     volumes:
       - odoo-db:/var/lib/postgresql/data
@@ -19,13 +19,20 @@ services:
     depends_on:
       odoo-db:
         condition: service_healthy
-    environment: &odoo
+    environment:
       HOST: odoo-db
       USER: odoo
-      PASSWORD: ${ODOO_DB_PASSWORD:-odoo}
+      PASSWORD: ${ODOO_DB_PASSWORD:?Set the PostgreSQL password}
       ODOO_DB: ${ODOO_DB:-odoo}
       CARE_ODOO_USERNAME: ${CARE_ODOO_USERNAME:-care-integration}
       CARE_ODOO_PASSWORD: ${CARE_ODOO_PASSWORD:?Set the password Care signs in to Odoo with}
+      ODOO_COUNTRY: ${ODOO_COUNTRY:-}
+      CARE_BASE_URL: ${CARE_BASE_URL:-}
+      ODOO_BILLING: ${ODOO_BILLING:-${CARE_ODOO_PAIRED:-false}}
+      ODOO_WHOLE_UNIT_ROUNDING: ${ODOO_WHOLE_UNIT_ROUNDING:-false}
+      ODOO_CASH_SESSIONS: ${ODOO_CASH_SESSIONS:-false}
+      ODOO_HR: ${ODOO_HR:-false}
+      ODOO_THEME: ${ODOO_THEME:-true}
       ODOO_URL: ${ODOO_URL:-}
       ODOO_COMPANY: ${ODOO_COMPANY:-}
       ODOO_ADMIN_PASSWORD: ${ODOO_ADMIN_PASSWORD:?Set the password of the Odoo admin}
@@ -38,11 +45,14 @@ services:
     depends_on:
       odoo-setup:
         condition: service_completed_successfully
-    environment: *odoo
+    environment:
+      HOST: odoo-db
+      USER: odoo
+      PASSWORD: ${ODOO_DB_PASSWORD:?Set the PostgreSQL password}
     volumes:
       - odoo-data:/var/lib/odoo
     ports:
-      - "${ODOO_PORT:-8069}:8069"
+      - "127.0.0.1:${ODOO_PORT:-8069}:8069"
     command: ["odoo", "-d", "${ODOO_DB:-odoo}"]
     restart: unless-stopped
 

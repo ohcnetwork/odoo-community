@@ -1,38 +1,30 @@
-// Follows Care's sign-in page (AuthLayout and AuthCard in care_fe)
-
-#wrapwrap:has(.o_care_login) {
-    background: #065f46 linear-gradient(#065f46, #047857 90%, #065f46 98%);
-}
-
-.o_care_login {
-    // Odoo colours these pages with the company's email colour, so this page names Care's
+// The card content can be a login form, a user switcher, MFA or an account recovery step.
+.o_care_login.container {
     --o-care-primary: #065f46;
     --portal-primary-color: #065f46;
-    --portal-text-color: #ffffff;
+    --portal-text-color: #fff;
 
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     gap: 1rem;
-    min-height: calc(100vh - 56px);
-    margin: 2px 2px 54px;
-    border: 2px solid #064e3b;
+    max-width: none;
+    min-height: calc(100vh - 54px);
+    min-height: calc(100svh - 54px);
+    padding: 2rem .75rem;
+    border: 2px solid #065f46;
     border-radius: 6px 6px 16px 16px;
-    padding: 2rem .5rem;
-    background: radial-gradient(circle, rgba(#065f46, .1) 1px, transparent 1px) 0 0 / 16px 16px, #ffffff;
+    background: radial-gradient(circle, rgba(#065f46, .11) 1px, transparent 1px) 0 0 / 16px 16px, #fff;
     color: #171717;
-    font-family: "Figtree", sans-serif;
-
-    .o_care_login_logo {
-        width: 112px;
-    }
+    font-family: "Figtree", system-ui, sans-serif;
 
     > .card {
         width: 100%;
-        max-width: 384px !important;
-        margin: 0 !important;
-        background: none !important;
+        max-width: 384px !important; // Odoo sets an inline maximum on the shared card.
+        min-width: 0;
+        background: transparent !important;
+        overflow-wrap: anywhere;
 
         @include media-breakpoint-up(md) {
             outline: 1px solid #e5e5e5;
@@ -42,38 +34,34 @@
         }
     }
 
-    .card-body {
+    > .card > .card-body {
         border: 1px solid #e5e5e5;
         border-radius: 16px !important;
         padding: 1.5rem 1.5rem 1rem;
-        background:
-            url("/care_theme/static/src/img/care_icon_on_light.svg") right 1.5rem top 1.75rem / 32px no-repeat,
-            url("/care_theme/static/src/img/corner_pixels.svg") right top / 144px 96px no-repeat,
-            #ffffff;
-        box-shadow: 0 10px 15px -3px rgba(0, 0, 0, .1), 0 4px 6px -4px rgba(0, 0, 0, .1);
+        background: url("/care_theme/static/src/img/corner_pixels.svg") right top / 144px 96px no-repeat, #fff;
+        box-shadow: 0 10px 15px -3px rgba(#000, .1), 0 4px 6px -4px rgba(#000, .1);
     }
 
-    h1 {
-        margin: 0 3rem 1rem 0;
+    .o_care_login_title {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        margin: 0 0 .25rem;
         color: inherit;
-        font-family: inherit;
-        font-size: 1.25rem;
-        font-weight: 600;
-        line-height: 1.75rem;
+        font: 600 1.4rem / 1.3 "Figtree", system-ui, sans-serif;
 
-        &:has(+ .o_care_login_hint) {
-            margin-bottom: .25rem;
+        &::after {
+            content: "";
+            flex: 0 0 32px;
+            height: 30px;
+            background: url("/care_theme/static/src/img/care_icon_on_light.svg") center / contain no-repeat;
         }
     }
 
     .o_care_login_hint {
-        max-width: 250px;
-        margin-bottom: 1rem;
         color: #525252;
-    }
-
-    .field-login, .o_caps_lock_warning {
-        margin-bottom: 1.5rem !important;
+        margin-bottom: 1.25rem;
     }
 
     .form-label {
@@ -81,91 +69,83 @@
     }
 
     .form-control, .o_show_password {
-        min-height: 40px;
-        border-color: #d4d4d4 !important;
-        border-radius: 8px;
-        background: #ffffff;
+        min-height: 44px;
+        border-color: #949494 !important;
+        background: #fff;
+        font-size: 16px;
+    }
+
+    .o_show_password {
+        min-width: 44px;
     }
 
     .form-control:focus {
-        border-color: #059669 !important;
-        box-shadow: 0 0 0 3px rgba(#34d399, .5);
+        border-color: #047857 !important;
+        box-shadow: 0 0 0 3px rgba(#34d399, .35);
     }
 
     .oe_login_buttons {
-        gap: 1rem;
-        padding-top: 0 !important;
+        gap: .5rem;
     }
 
     .btn-primary {
-        --#{$prefix}btn-color: #ffffff;
+        --#{$prefix}btn-color: #fff;
         --#{$prefix}btn-bg: var(--o-care-primary);
-        --#{$prefix}btn-border-color: #022c22;
-        --#{$prefix}btn-hover-color: #ffffff;
+        --#{$prefix}btn-border-color: #064e3b;
+        --#{$prefix}btn-hover-color: #fff;
         --#{$prefix}btn-hover-bg: #064e3b;
         --#{$prefix}btn-hover-border-color: #022c22;
-        --#{$prefix}btn-active-color: #ffffff;
+        --#{$prefix}btn-active-color: #fff;
         --#{$prefix}btn-active-bg: #064e3b;
         --#{$prefix}btn-active-border-color: #022c22;
         --#{$prefix}btn-disabled-bg: var(--o-care-primary);
         --#{$prefix}btn-disabled-border-color: #022c22;
-    }
-
-    .btn-primary, .o_care_login_forgot {
-        min-height: 40px;
+        min-height: 44px;
         border-radius: 8px;
         font-weight: 600;
-        letter-spacing: .01em;
     }
 
-    .o_care_login_forgot {
-        --#{$prefix}btn-bg: #f7f7f7;
-        --#{$prefix}btn-color: #171717;
-        --#{$prefix}btn-hover-bg: #ededed;
-        --#{$prefix}btn-hover-color: #171717;
-        color: #171717 !important;
-        line-height: 26px;
+    .o_login_auth .list-group-item {
+        min-height: 44px;
+        font-weight: 500;
     }
 
-    a:not(.btn) {
+    a:not(.btn), .btn-link {
         color: var(--o-care-primary);
     }
 
-    // Passkeys alone don't earn a second sign-in section. Other providers, once set up, bring it back
-    .o_login_auth:has(.passkey_login_link:only-child) {
-        display: none;
+    :is(a, button):focus-visible {
+        outline: 2px solid var(--o-care-primary);
+        outline-offset: 2px;
     }
 
-    // "Powered by Odoo"
     .card-body > .border-top {
-        margin: 0 !important;
-        border: 0 !important;
-        padding: .75rem 0 0 !important;
+        margin-top: 1rem !important;
+        padding-top: .75rem !important;
+    }
 
-        a {
-            color: #737373 !important;
+    @media (max-width: 360px) {
+        > .card > .card-body {
+            padding: 1rem;
         }
     }
 }
 
+// Stay in normal flow so the footer cannot overlap long forms or a mobile keyboard.
 .o_care_login_strip {
-    position: absolute;
-    right: 0;
-    bottom: 0;
-    left: 0;
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 1.5rem;
-    height: 54px;
+    flex-wrap: wrap;
+    gap: 1.25rem;
+    min-height: 54px;
+    padding: .5rem;
+    background: linear-gradient(100deg, #065f46, #047857, #065f46);
 
-    img:first-child {
-        width: 96px;
-    }
-
-    img:last-child {
-        width: 104px;
-        border-left: 1px solid #10b981;
-        padding: 4px 0 4px 1.5rem;
+    img + img {
+        box-sizing: content-box;
+        border-inline-start: 1px solid #34d399;
+        padding-block: .25rem;
+        padding-inline-start: 1.25rem;
     }
 }

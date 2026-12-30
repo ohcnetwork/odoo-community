@@ -5,8 +5,11 @@ export type SessionStatus = "open" | "closed";
 export interface SessionData {
   id: number;
   status: SessionStatus;
+  currency: string | null;
+  denominations: (number | string)[];
   opening_balance: string;
   expected_amount: string;
+  available_balance: string | null;
   counter_id: number;
   counter_x_care_id: string;
   external_user_id: string;
@@ -15,8 +18,6 @@ export interface SessionData {
   opened_at: string;
   closed_at: string | null;
   closing_expected: string;
-  closing_declared: string;
-  closing_difference: string;
   difference_status: string | null;
   payment_count: number;
   pending_outgoing_count: number;
@@ -36,7 +37,7 @@ export interface CounterData {
   x_care_id: string;
   is_main_cash: boolean;
   open_sessions: OpenSessionInfo[];
-  open_sessions_count: number;
+  open_session_count: number;
 }
 
 // Request to open a new session

@@ -28,3 +28,6 @@ Thumbs.db
 *.pyc
 *.pyo
 
+.env
+.env.*
+.ruff_cache/

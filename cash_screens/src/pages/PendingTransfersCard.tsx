@@ -67,11 +67,17 @@ export default function PendingTransfersCard({
 
   // Get pending incoming transfers for this user/counter
   const { data: incomingResponse, isLoading: isLoadingIncoming } = useQuery({
-    queryKey: ["cash-transfers-pending", user?.id, session.counter_x_care_id],
+    queryKey: [
+      "cash-transfers-pending",
+      facilityId,
+      user.id,
+      session.counter_x_care_id,
+      session.id,
+    ],
+    refetchInterval: 30000,
     queryFn: query(cashTransferApi.getPendingTransfers, {
       pathParams: { facilityId: facilityId },
       queryParams: {
-        external_user_id: user?.id,
         counter_x_care_id: session.counter_x_care_id,
       },
     }),
@@ -79,7 +85,13 @@ export default function PendingTransfersCard({
 
   // Get sent transfers from this counter (only when sent tab is active)
   const { data: sentResponse, isLoading: isLoadingSent } = useQuery({
-    queryKey: ["cash-transfers-sent", session.counter_x_care_id, session.id],
+    queryKey: [
+      "cash-transfers-sent",
+      facilityId,
+      user.id,
+      session.counter_x_care_id,
+      session.id,
+    ],
     queryFn: query(cashTransferApi.getSentTransfers, {
       pathParams: { facilityId: facilityId },
       queryParams: {
@@ -94,6 +106,8 @@ export default function PendingTransfersCard({
   const { data: receivedResponse, isLoading: isLoadingReceived } = useQuery({
     queryKey: [
       "cash-transfers-received",
+      facilityId,
+      user.id,
       session.counter_x_care_id,
       session.id,
     ],
@@ -151,6 +165,7 @@ export default function PendingTransfersCard({
       queryClient.invalidateQueries({ queryKey: ["cash-transfers-pending"] });
       queryClient.invalidateQueries({ queryKey: ["cash-transfers-sent"] });
       queryClient.invalidateQueries({ queryKey: ["cash-transfers-received"] });
+      queryClient.invalidateQueries({ queryKey: ["cash-session-current"] });
       setRejectDialogOpen(false);
       setSelectedTransfer(null);
       setRejectReason("");
@@ -279,7 +294,10 @@ export default function PendingTransfersCard({
                       </span>
                     </div>
                     <p className="text-2xl font-bold text-gray-900">
-                      <MonetaryDisplay amount={transfer.amount} />
+                      <MonetaryDisplay
+                        currency={session.currency}
+                        amount={transfer.amount}
+                      />
                     </p>
                     <p className="text-xs text-gray-500">
                       {formatDateTime(transfer.created_at)}
@@ -293,8 +311,11 @@ export default function PendingTransfersCard({
                               variant="outline"
                               className="text-xs"
                             >
-                              {t("currency_symbol")}
-                              {denom} × {count}
+                              <MonetaryDisplay
+                                currency={session.currency}
+                                amount={denom}
+                              />{" "}
+                              × {count}
                             </Badge>
                           ),
                         )}
@@ -401,7 +422,10 @@ export default function PendingTransfersCard({
                         </div>
                         <div className="flex items-center gap-3">
                           <p className="text-2xl font-bold text-gray-900">
-                            <MonetaryDisplay amount={transfer.amount} />
+                            <MonetaryDisplay
+                              currency={session.currency}
+                              amount={transfer.amount}
+                            />
                           </p>
                           {getStatusBadge(transfer.status)}
                         </div>
@@ -410,10 +434,8 @@ export default function PendingTransfersCard({
                           {transfer.resolved_at && (
                             <>
                               {" • "}
-                              {transfer.status === "accepted"
-                                ? t("accepted")
-                                : t("rejected")}
-                              : {formatDateTime(transfer.resolved_at)}
+                              {t(transfer.status)}:{" "}
+                              {formatDateTime(transfer.resolved_at)}
                             </>
                           )}
                         </p>
@@ -431,8 +453,11 @@ export default function PendingTransfersCard({
                                   variant="outline"
                                   className="text-xs"
                                 >
-                                  {t("currency_symbol")}
-                                  {denom} × {count}
+                                  <MonetaryDisplay
+                                    currency={session.currency}
+                                    amount={denom}
+                                  />{" "}
+                                  × {count}
                                 </Badge>
                               ),
                             )}
@@ -493,7 +518,10 @@ export default function PendingTransfersCard({
                         </div>
                         <div className="flex items-center gap-3">
                           <p className="text-2xl font-bold text-gray-900">
-                            <MonetaryDisplay amount={transfer.amount} />
+                            <MonetaryDisplay
+                              currency={session.currency}
+                              amount={transfer.amount}
+                            />
                           </p>
                           {getStatusBadge(transfer.status)}
                         </div>
@@ -512,8 +540,11 @@ export default function PendingTransfersCard({
                                   variant="outline"
                                   className="text-xs"
                                 >
-                                  {t("currency_symbol")}
-                                  {denom} × {count}
+                                  <MonetaryDisplay
+                                    currency={session.currency}
+                                    amount={denom}
+                                  />{" "}
+                                  × {count}
                                 </Badge>
                               ),
                             )}
@@ -543,7 +574,10 @@ export default function PendingTransfersCard({
               <p className="text-sm text-gray-500">{t("transfer_amount")}</p>
               <p className="text-xl font-bold">
                 {selectedTransfer && (
-                  <MonetaryDisplay amount={selectedTransfer.amount} />
+                  <MonetaryDisplay
+                    currency={session.currency}
+                    amount={selectedTransfer.amount}
+                  />
                 )}
               </p>
               <p className="text-sm text-gray-500">

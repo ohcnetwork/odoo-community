@@ -1,102 +1,14 @@
-from typing import Any
+import os
+import re
+from uuid import UUID
 
-import environ
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.core.signals import setting_changed
 from django.dispatch import receiver
-from rest_framework.settings import perform_import
 
 from care_odoo_community.apps import PLUGIN_NAME
 
-env = environ.Env()
-
-
-class PluginSettings:  # pragma: no cover
-    """
-    A settings object that allows plugin settings to be accessed as
-    properties. For example:
-
-        from plugin.settings import plugin_settings
-        print(plugin_settings.API_KEY)
-
-    Any setting with string import paths will be automatically resolved
-    and return the class, rather than the string literal.
-
-    """
-
-    def __init__(
-        self,
-        plugin_name: str = None,
-        defaults: dict | None = None,
-        import_strings: set | None = None,
-        required_settings: set | None = None,
-    ) -> None:
-        if not plugin_name:
-            raise ValueError("Plugin name must be provided")
-        self.plugin_name = plugin_name
-        self.defaults = defaults or {}
-        self.import_strings = import_strings or set()
-        self.required_settings = required_settings or set()
-        self._cached_attrs = set()
-        self.validate()
-
-    def __getattr__(self, attr) -> Any:
-        if attr not in self.defaults:
-            raise AttributeError(f"Invalid setting: '{attr}'")
-
-        # Try to find the setting from user settings, then from environment variables
-        val = self.defaults[attr]
-        try:
-            val = self.user_settings[attr]
-        except KeyError:
-            try:
-                val = env(attr, cast=type(val))
-            except environ.ImproperlyConfigured:
-                # Fall back to defaults
-                pass
-
-        # Coerce import strings into classes
-        if attr in self.import_strings:
-            val = perform_import(val, attr)
-
-        self._cached_attrs.add(attr)
-        setattr(self, attr, val)
-        return val
-
-    @property
-    def user_settings(self) -> dict:
-        if not hasattr(self, "_user_settings"):
-            self._user_settings = getattr(settings, "PLUGIN_CONFIGS", {}).get(self.plugin_name, {})
-
-        return self._user_settings
-
-    def validate(self) -> None:
-        """
-        This method handles the validation of the plugin settings.
-        It could be overridden to provide custom validation logic.
-
-        the base implementation checks if all the required settings are truthy.
-        """
-        for setting in self.required_settings:
-            if not getattr(self, setting):
-                raise ImproperlyConfigured(
-                    f'The "{setting}" setting is required. '
-                    f'Please set the "{setting}" in the environment or the {PLUGIN_NAME} plugin config.'
-                )
-
-    def reload(self) -> None:
-        """
-        Deletes the cached attributes so they will be recomputed next time they are accessed.
-        """
-        for attr in self._cached_attrs:
-            delattr(self, attr)
-        self._cached_attrs.clear()
-        if hasattr(self, "_user_settings"):
-            delattr(self, "_user_settings")
-
-
-# Default Odoo config variables
 DEFAULTS = {
     "CARE_ODOO_HOST": "",
     "CARE_ODOO_PORT": "",
@@ -105,33 +17,78 @@ DEFAULTS = {
     "CARE_ODOO_USERNAME": "",
     "CARE_ODOO_PASSWORD": "",
     "CARE_PATIENT_OFFICIAL_IDENTIFIER": "",
-    # Delay in seconds before running the cleanup verification task
-    # This gives the transaction time to commit or rollback before checking
-    "CARE_ODOO_CLEANUP_DELAY_SECONDS": 30,
-    "CARE_INSURANCE_TAG_ID": "",
-    "CARE_ODOO_INTERNAL_SUPPLIER_ID": "",
-    # Maps a delivery order's destination location external ID to the Odoo GRN sequence code
-    # used to number its vendor bill, e.g. "<location_id>=grn.lab.sequence,<location_id>=grn.number.sequence"
-    "CARE_ODOO_GRN_SEQUENCE_MAP": {},
-    # Keep an employee record in Odoo for every staff member, and send patients per department every night.
-    # Needs care_hr and care_hr_roster in Odoo. Switch it off when Odoo is used for finance only
-    "CARE_ODOO_HR_SYNC": True,
+    "CARE_ODOO_PAIRED": False,
+    "CARE_ODOO_BILLING_SYNC": False,
+    "CARE_ODOO_CATALOG_SYNC": False,
+    "CARE_ODOO_HR_SYNC": False,
+    "CARE_ODOO_CASH_SESSIONS": False,
+    "CARE_ODOO_INVENTORY_SYNC": False,
+    "CARE_ODOO_STOCK_MAX_AGE_SECONDS": 300,
+    "CARE_ODOO_REQUIRE_PRESCRIPTION": True,
+    "CARE_ODOO_NONPRESCRIPTION_KNOWLEDGE_IDS": "",
+    "CARE_ODOO_SEPARATE_TRANSFER_STAFF": True,
 }
-
-# Required settings for production
-REQUIRED_SETTINGS = {
-    "CARE_ODOO_HOST",
-    "CARE_ODOO_DATABASE",
-    "CARE_ODOO_USERNAME",
-    "CARE_ODOO_PASSWORD",
-}
+REQUIRED_SETTINGS = ("CARE_ODOO_HOST", "CARE_ODOO_DATABASE", "CARE_ODOO_USERNAME", "CARE_ODOO_PASSWORD")
 
 
-plugin_settings = PluginSettings(PLUGIN_NAME, defaults=DEFAULTS, required_settings=REQUIRED_SETTINGS)
+class PluginSettings:
+    def __init__(self):
+        self.validate()
+
+    def __getattr__(self, name):
+        if name not in DEFAULTS:
+            raise AttributeError(name)
+        config = getattr(settings, "PLUGIN_CONFIGS", {}).get(PLUGIN_NAME, {})
+        default = DEFAULTS[name]
+        if name in {"CARE_ODOO_INVENTORY_SYNC", "CARE_ODOO_BILLING_SYNC", "CARE_ODOO_CATALOG_SYNC"}:
+            default = self.CARE_ODOO_PAIRED
+        value = config.get(name, os.getenv(name, default))
+        if isinstance(default, bool):
+            flag = str(value).lower()
+            if flag not in {"true", "false", "1", "0"}:
+                raise ImproperlyConfigured(f"Use true or false for {name}")
+            return flag in {"true", "1"}
+        if isinstance(default, int):
+            if not str(value).isdecimal() or int(value) < 1:
+                raise ImproperlyConfigured(f"Use a positive integer for {name}")
+            return int(value)
+        return str(value) if value is not None else ""
+
+    def validate(self):
+        for name in REQUIRED_SETTINGS:
+            if not getattr(self, name):
+                raise ImproperlyConfigured(f"Set {name} in the environment or {PLUGIN_NAME} config")
+        if not re.fullmatch(r"[a-zA-Z0-9_.-]+", self.CARE_ODOO_HOST):
+            raise ImproperlyConfigured("CARE_ODOO_HOST must be a hostname without a port or path")
+        if self.CARE_ODOO_PROTOCOL not in {"http", "https"}:
+            raise ImproperlyConfigured("Use https for CARE_ODOO_PROTOCOL or http for local development")
+        if self.CARE_ODOO_PORT and not (self.CARE_ODOO_PORT.isdecimal() and 1 <= int(self.CARE_ODOO_PORT) <= 65535):
+            raise ImproperlyConfigured("Invalid CARE_ODOO_PORT")
+        for name, default in DEFAULTS.items():
+            if isinstance(default, bool):
+                getattr(self, name)
+        if self.CARE_ODOO_CASH_SESSIONS and not self.CARE_ODOO_BILLING_SYNC:
+            raise ImproperlyConfigured("CARE_ODOO_CASH_SESSIONS requires CARE_ODOO_BILLING_SYNC")
+        if self.CARE_ODOO_INVENTORY_SYNC:
+            _ = self.CARE_ODOO_STOCK_MAX_AGE_SECONDS
+            try:
+                for value in self.CARE_ODOO_NONPRESCRIPTION_KNOWLEDGE_IDS.split(","):
+                    if value.strip():
+                        UUID(value.strip())
+            except ValueError as exc:
+                raise ImproperlyConfigured(
+                    "Use comma-separated Product Knowledge UUIDs for nonprescription items"
+                ) from exc
+
+    def reload(self):
+        for name in DEFAULTS:
+            self.__dict__.pop(name, None)
+
+
+plugin_settings = PluginSettings()
 
 
 @receiver(setting_changed)
-def reload_plugin_settings(*args, **kwargs) -> None:
-    setting = kwargs["setting"]
-    if setting == "PLUGIN_CONFIGS":
+def reload_plugin_settings(*args, **kwargs):
+    if kwargs["setting"] == "PLUGIN_CONFIGS":
         plugin_settings.reload()

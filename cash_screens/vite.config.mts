@@ -18,7 +18,6 @@ export default defineConfig({
         "react-dom",
         "react-i18next",
         "@tanstack/react-query",
-        "raviger",
         "sonner",
         "decimal.js",
       ],
@@ -44,13 +43,7 @@ export default defineConfig({
   },
   preview: {
     port: 3000,
-    allowedHosts: true,
-    host: "0.0.0.0",
-    cors: {
-      origin: "*",
-      methods: "GET,HEAD,PUT,PATCH,POST,DELETE",
-      credentials: true,
-    },
+    strictPort: true,
   },
   resolve: {
     alias: {

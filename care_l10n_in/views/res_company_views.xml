@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_company_form_care_india" model="ir.ui.view">
+        <field name="name">res.company.form.care.india</field>
+        <field name="model">res.company</field>
+        <field name="inherit_id" ref="base.view_company_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//notebook" position="inside">
+                <page string="CARE India" name="care_india" groups="account.group_account_manager"
+                      invisible="country_code != 'IN'">
+                    <field name="country_code" invisible="1"/>
+                    <group>
+                        <field name="care_zero_gst_tax_id" options="{'no_create': True}"/>
+                    </group>
+                    <p class="text-muted">Choose a classification only if all zero GST items sent by CARE share it.
+                        Leave the field empty to flag unclassified items for review.</p>
+                </page>
+            </xpath>
+        </field>
+    </record>
+</odoo>

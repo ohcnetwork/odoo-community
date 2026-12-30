@@ -1,4 +1,4 @@
-# Odoo 20 Community with the Care add-ons and the open source payroll they build on
+# Odoo Community 20 and CARE integration modules
 FROM odoo:20
 
 USER root
@@ -7,5 +7,5 @@ RUN pip3 install --no-cache-dir --break-system-packages --ignore-installed -r /t
 
 # Not /mnt/extra-addons: the base image makes that a volume, and Docker would keep the old add-ons there on updates
 COPY --chown=odoo:odoo . /mnt/care-addons
-COPY docker/odoo.conf /etc/odoo/odoo.conf
+COPY --chown=odoo:odoo docker/odoo.conf /etc/odoo/odoo.conf
 USER odoo

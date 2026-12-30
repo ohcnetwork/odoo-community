@@ -12,7 +12,7 @@ class TestStaff(HttpCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        groups = cls.env.ref("hr.group_hr_manager") + cls.env.ref("base.group_user")
+        groups = cls.env.ref("hr.group_hr_manager") + cls.env.ref("base.group_user") + cls.env.ref("care_connector.group_care_integration")
         cls.api_user = cls._user("care-api", "care-api-secret", groups)
         cls._user("no-hr", "no-hr-secret-1", cls.env.ref("base.group_user"))
 

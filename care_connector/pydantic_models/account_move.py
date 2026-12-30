@@ -1,68 +1,49 @@
-from pydantic import BaseModel
-from typing import List
-from enum import Enum
-from .res_partner import PartnerData
-from .product_product import ProductData
+from datetime import date
+from typing import Literal
+from uuid import UUID
+
+from pydantic import Field
+
+from . import CareRequest, Identifier
 from .discounts import InvoiceDiscounts
+from .product_product import ProductData
+from .res_partner import PartnerData
 
 
-class InvoiceItem(BaseModel):
+class InvoiceItem(CareRequest):
     product_data: ProductData
-    quantity: float = 1.0
-    sale_price: float = 0.0
-    x_care_id: str
-    agent_id: str | None = None
+    quantity: float
+    sale_price: float
+    care_subtotal: float | None = Field(default=None, ge=0)
+    care_line_total: float | None = Field(default=None, ge=0)
+    x_care_id: Identifier
     discounts: list[InvoiceDiscounts] | None = None
-    free_qty: float = 0.0
-    # What was ordered on this vendor bill line, and the purchase order's name in Care
-    ordered_quantity: float | None = None
-    order_reference: str | None = None
 
 
-class BillType(Enum):
-    vendor = "vendor"
-    customer = "customer"
-
-
-class AccountMoveApiRequest(BaseModel):
-    x_care_id: str
-    invoice_number: str | None = None
-    bill_number: str | None = None
-    bill_date: str | None = None
-    grn_sequence_code: str | None = None
-    bill_type: BillType
-    invoice_date: str
-    due_date: str
+class AccountMoveApiRequest(CareRequest):
+    facility_id: UUID | None = None
+    account_id: UUID | None = None
+    x_care_id: Identifier
+    bill_type: Literal["customer"] = "customer"
+    invoice_number: str | None = Field(default=None, min_length=1, max_length=1000)
+    invoice_date: date
+    due_date: date
     partner_data: PartnerData
-    invoice_items: List[InvoiceItem]
-    reason: str | None = None
-    insurance_tag: List[str] | None = None
-    x_identifier: str | None = None
-    x_created_by: str | None = None
-    payment_reference: str | None = None
-    doctor: str | None = None
-    room_number: str | None = None
-    admission_date: str | None = None
-    discharge_date: str | None = None
-    x_account: str | None = None
-    ip_bill_no: str | None = None
+    invoice_items: list[InvoiceItem] = Field(min_length=1, max_length=5000)
+    care_total: float = Field(ge=0)
     is_refund: bool = False
 
 
-class AccountMoveReturnApiRequest(BaseModel):
-    x_care_id: str
-    bill_type: BillType | None = None
-    invoice_date: str | None = None
-    due_date: str | None = None
-    partner_data: PartnerData | None = None
-    invoice_items: List[InvoiceItem] | None = None
+class AccountMoveReturnApiRequest(CareRequest):
+    x_care_id: Identifier
     reason: str | None = None
 
 
-class VendorBillApiRequest(BaseModel):
-    x_care_id: str  # the Care delivery order
-    reason: str | None = None
-
-
-class AccountPaymentMethodApiRequest(BaseModel):
-    search_key: str | None = None
+class BillingLinkRequest(CareRequest):
+    document_type: Literal["invoice", "payment"]
+    odoo_id: int = Field(gt=0, strict=True)
+    x_care_id: UUID
+    patient_id: UUID
+    facility_id: UUID
+    account_id: UUID
+    invoice_number: str | None = Field(default=None, min_length=1, max_length=1000)

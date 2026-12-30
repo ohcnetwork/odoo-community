@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { z } from "zod";
 
 import {
+  ACCOUNTING_PRECISION,
   add,
   isGreaterThan,
   isPositive,
@@ -79,7 +80,7 @@ export default function CreateTransferSheet({
 
   // Get all counters to find other open sessions
   const { data: countersResponse } = useQuery({
-    queryKey: ["cash-counters", facilityId],
+    queryKey: ["cash-counters", facilityId, user.id],
     queryFn: query(cashSessionApi.listCounters, {
       pathParams: { facilityId: facilityId },
     }),
@@ -97,13 +98,8 @@ export default function CreateTransferSheet({
 
   const useDenominations = form.watch("use_denominations");
   const amount = form.watch("amount");
-  const selectedSessionId = form.watch("to_session_id");
-
-  // Find the selected counter to check if it's main cash
-  const selectedCounter = countersResponse?.counters?.find((c) =>
-    c.open_sessions.some((s) => s.session_id === selectedSessionId),
-  );
-  const isMainCashTransfer = selectedCounter?.is_main_cash ?? false;
+  const availableBalance = session.available_balance ?? session.expected_amount;
+  const values = (session.denominations ?? []).map(Number);
 
   const { mutate: createTransfer, isPending } = useMutation({
     mutationFn: mutate(cashTransferApi.createTransfer, {
@@ -138,10 +134,7 @@ export default function CreateTransferSheet({
       from_counter_x_care_id: session.counter_x_care_id,
       to_session_id: String(values.to_session_id),
       amount: round(values.amount),
-      denominations:
-        values.use_denominations || isMainCashTransfer
-          ? denominations
-          : undefined,
+      denominations: values.use_denominations ? denominations : undefined,
     });
   };
 
@@ -151,7 +144,7 @@ export default function CreateTransferSheet({
       ?.map((c) => ({
         ...c,
         open_sessions: c.open_sessions.filter(
-          (s) => s.external_user_id !== user?.id && s.session_id !== session.id,
+          (s) => s.external_user_id !== user.id && s.session_id !== session.id,
         ),
       }))
       .filter((c) => c.open_sessions.length > 0) ?? [];
@@ -161,7 +154,7 @@ export default function CreateTransferSheet({
     newDenominations: Record<string, number>,
   ) => {
     setDenominations(newDenominations);
-    if (useDenominations || isMainCashTransfer) {
+    if (useDenominations) {
       const total = add(
         ...Object.entries(newDenominations).map(([denom, count]) =>
           multiply(denom, count),
@@ -195,11 +188,12 @@ export default function CreateTransferSheet({
           >
             {/* Current Balance Info */}
             <div className="rounded-lg bg-gray-50 p-4">
-              <p className="text-sm text-gray-500">
-                {t("your_current_balance")}
-              </p>
+              <p className="text-sm text-gray-500">{t("available_balance")}</p>
               <p className="text-2xl font-bold text-gray-900">
-                <MonetaryDisplay amount={session.expected_amount} />
+                <MonetaryDisplay
+                  currency={session.currency}
+                  amount={availableBalance}
+                />
               </p>
             </div>
 
@@ -267,64 +261,70 @@ export default function CreateTransferSheet({
 
             {availableDestinations.length > 0 && (
               <>
-                {/* Use Denominations Toggle */}
-                <FormField
-                  control={form.control}
-                  name="use_denominations"
-                  render={({ field }) => (
-                    <FormItem className="flex items-center justify-between rounded-lg border p-3">
-                      <div>
-                        <FormLabel className="text-base">
-                          {t("enter_denominations")}
-                        </FormLabel>
-                        <p className="text-sm text-gray-500">
-                          {isMainCashTransfer
-                            ? t("denominations_required_for_main_cash")
-                            : t("enter_denominations_description")}
-                        </p>
-                      </div>
-                      <FormControl>
-                        <Switch
-                          checked={field.value || isMainCashTransfer}
-                          onCheckedChange={field.onChange}
-                          disabled={isMainCashTransfer}
-                        />
-                      </FormControl>
-                    </FormItem>
-                  )}
-                />
+                {values.length > 0 && (
+                  <FormField
+                    control={form.control}
+                    name="use_denominations"
+                    render={({ field }) => (
+                      <FormItem className="flex items-center justify-between rounded-lg border p-3">
+                        <div>
+                          <FormLabel className="text-base">
+                            {t("enter_denominations")}
+                          </FormLabel>
+                          <p className="text-sm text-gray-500">
+                            {t("enter_denominations_description")}
+                          </p>
+                        </div>
+                        <FormControl>
+                          <Switch
+                            checked={field.value}
+                            onCheckedChange={(checked) => {
+                              field.onChange(checked);
+                              if (checked) {
+                                setDenominations({});
+                                form.setValue("amount", "0", {
+                                  shouldValidate: true,
+                                });
+                              }
+                            }}
+                          />
+                        </FormControl>
+                      </FormItem>
+                    )}
+                  />
+                )}
 
                 {/* Denomination Input */}
-                {(useDenominations || isMainCashTransfer) && (
+                {useDenominations && (
                   <DenominationInput
+                    values={values}
+                    currency={session.currency}
                     value={denominations}
                     onChange={handleDenominationChange}
                   />
                 )}
 
                 {/* Amount Input (manual entry when not using denominations) */}
-                {!useDenominations && !isMainCashTransfer && (
+                {!useDenominations && (
                   <FormField
                     control={form.control}
                     name="amount"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>{t("transfer_amount")}</FormLabel>
+                        <FormLabel>
+                          {t("transfer_amount")} {session.currency}
+                        </FormLabel>
                         <FormControl>
                           <div className="relative">
-                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500">
-                              {t("currency_symbol")}
-                            </span>
                             <Input
                               type="number"
                               min="0"
-                              step="0.01"
-                              max={session.expected_amount}
+                              step={10 ** -ACCOUNTING_PRECISION}
+                              max={availableBalance}
                               {...field}
                               onChange={(e) =>
                                 field.onChange(e.target.value || "0")
                               }
-                              className="pl-8"
                             />
                           </div>
                         </FormControl>
@@ -335,7 +335,7 @@ export default function CreateTransferSheet({
                 )}
 
                 {/* Validation warning */}
-                {isGreaterThan(amount, session.expected_amount) && (
+                {isGreaterThan(amount, availableBalance) && (
                   <p className="text-sm text-red-500">
                     {t("transfer_exceeds_balance")}
                   </p>
@@ -354,7 +354,7 @@ export default function CreateTransferSheet({
                     disabled={
                       isPending ||
                       !form.formState.isValid ||
-                      isGreaterThan(amount, session.expected_amount) ||
+                      isGreaterThan(amount, availableBalance) ||
                       !isPositive(amount)
                     }
                   >

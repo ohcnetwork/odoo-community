@@ -19,7 +19,7 @@
                             t-att-data-menu-xmlid="app.menu.xmlid"
                             t-on-click.prevent="() => this.menus.selectMenu(app.menu)">
                             <span t-attf-class="o_care_tile_icon o_care_{{app.tone || 'grey'}}">
-                                <i t-if="app.icon" class="o_care_icon" t-att-style="this.iconStyle(app)"/>
+                                <i t-if="app.icon || !app.menu.webIconData" class="o_care_icon" t-att-style="this.iconStyle(app)" aria-hidden="true"/>
                                 <img t-else="" t-att-src="app.menu.webIconData" alt=""/>
                             </span>
                             <span>

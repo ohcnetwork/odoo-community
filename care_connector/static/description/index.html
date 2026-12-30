@@ -1,0 +1,37 @@
+<section class="oe_container">
+  <div class="oe_row oe_spaced">
+    <div class="oe_span12">
+      <h2 class="oe_slogan">CARE Connector</h2>
+      <h3 class="oe_slogan">Bring patient billing from CARE into Odoo Community</h3>
+      <p>Keep your clinical workflow in CARE. Review customer invoices, credit notes and payments with your accounting team in Odoo. Search by the CARE invoice number or payment reference and open the original record or billing account in CARE.</p>
+      <img class="img-fluid border rounded" src="invoice.png" alt="Paid Odoo invoice with the CARE invoice number and links to the source bill and account"/>
+      <p class="text-muted text-center">Shown with the optional CARE Theme. In this fictional example, CARE invoice OP-2026-0142 appears alongside Odoo’s own invoice number. Both records show $195 paid.</p>
+    </div>
+  </div>
+  <div class="oe_row oe_spaced">
+    <div class="oe_span6">
+      <h3>Review before posting</h3>
+      <p>The connector checks the patient, currency, tax configuration and document total. An inconsistent invoice stays in the CARE queue for investigation.</p>
+    </div>
+    <div class="oe_span6">
+      <h3>Recover after an interruption</h3>
+      <p>CARE stores each billing request with its transaction. Matching retries find the existing document. Conflicting requests with the same identifier are rejected.</p>
+    </div>
+  </div>
+  <div class="oe_row oe_spaced">
+    <div class="oe_span12">
+      <h3>Trace a payment to its source</h3>
+      <p>Match the bank transaction using the CARE payment reference. Choose <strong>Open in CARE</strong> to check the payment, or <strong>View billing account</strong> to review related charges.</p>
+      <img class="img-fluid border rounded" src="payment.png" alt="Reconciled Odoo payment showing reference EFT-851872 and links to CARE"/>
+      <h3>Keep the service catalog current</h3>
+      <p>CARE sends changes to services, prices and categories. Follow a service link back to its definition in CARE. Retired services keep their Odoo history. A late invoice retains its original prices.</p>
+      <h3>Set up your connection</h3>
+      <p>Set the CARE web address for each company in Settings. Users sign in with their own CARE permissions. Check service access, queues, journals and stock freshness with the companion health command.</p>
+      <h3>Choose your integration</h3>
+      <p>Install CARE Pharmacy Inventory to manage purchasing and stock in Odoo. Add CARE for India to use Indian GST and UPI mappings. Billing, staffing and cash sessions are separately configurable.</p>
+      <h3>Requirements and privacy</h3>
+      <p>Use Odoo Community 20 on a server where you can install Python add-ons, packaging and Pydantic 2.7 or later in the 2.x series. Install the companion care_odoo_community plugin, migrations, Celery worker and scheduler on your CARE server. Use HTTPS and a dedicated account restricted to the relevant Odoo company.</p>
+      <p>Billing sends patient name, CARE ID, optional configured identifier, charge details and payment data to the configured Odoo server. Review local data protection requirements and restrict access to the database and backups. No hosted integration account is required.</p>
+    </div>
+  </div>
+</section>

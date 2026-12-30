@@ -9,27 +9,10 @@ import { careConfig } from "@/lib/careConfig";
 export const ACCOUNTING_PRECISION = careConfig.decimal.accountingPrecision;
 
 /**
- * Create a Decimal from a string value (API response format)
- */
-export function decimal(value: string | number | Decimal): Decimal {
-  return new Decimal(value);
-}
-
-/**
  * Add multiple decimal values
  */
 export function add(...values: (string | number | Decimal)[]): Decimal {
   return values.reduce<Decimal>((sum, val) => sum.plus(val), new Decimal(0));
-}
-
-/**
- * Subtract: a - b
- */
-export function subtract(
-  a: string | number | Decimal,
-  b: string | number | Decimal,
-): Decimal {
-  return new Decimal(a).minus(b);
 }
 
 /**
@@ -42,42 +25,8 @@ export function multiply(
   return new Decimal(a).times(b);
 }
 
-/**
- * Divide: a / b
- */
-export function divide(
-  a: string | number | Decimal,
-  b: string | number | Decimal,
-): Decimal {
-  return new Decimal(a).dividedBy(b);
-}
-
 export function round(value: string | number | Decimal): string {
   return new Decimal(value).toFixed(careConfig.decimal.accountingPrecision);
-}
-
-/**
- * Compare two decimal values
- * Returns: -1 if a < b, 0 if a == b, 1 if a > b
- */
-export function compare(
-  a: string | number | Decimal,
-  b: string | number | Decimal,
-): number {
-  return new Decimal(a).comparedTo(b);
-}
-
-/**
- * Compare two decimal values for equality
- */
-export function isEqual(
-  a: string | number | Decimal | null | undefined,
-  b: string | number | Decimal | null | undefined,
-): boolean {
-  if (a == null || b == null) {
-    return a === b;
-  }
-  return new Decimal(a).equals(b);
 }
 
 /**
@@ -88,36 +37,6 @@ export function isGreaterThan(
   comparison: string | number | Decimal,
 ): boolean {
   return new Decimal(value).greaterThan(comparison);
-}
-
-/**
- * Check if value is greater than or equal to comparison
- */
-export function isGreaterThanOrEqual(
-  value: string | number | Decimal,
-  comparison: string | number | Decimal,
-): boolean {
-  return new Decimal(value).greaterThanOrEqualTo(comparison);
-}
-
-/**
- * Check if value is less than or equal to comparison
- */
-export function isLessThanOrEqual(
-  value: string | number | Decimal,
-  comparison: string | number | Decimal,
-): boolean {
-  return new Decimal(value).lessThanOrEqualTo(comparison);
-}
-
-/**
- * Check if value is less than comparison
- */
-export function isLessThan(
-  value: string | number | Decimal,
-  comparison: string | number | Decimal,
-): boolean {
-  return new Decimal(value).lessThan(comparison);
 }
 
 /**
@@ -135,24 +54,10 @@ export function isPositive(value: string | number | Decimal): boolean {
 }
 
 /**
- * Check if value is negative (< 0)
- */
-export function isNegative(value: string | number | Decimal): boolean {
-  return new Decimal(value).isNegative() && !new Decimal(value).isZero();
-}
-
-/**
  * Convert to number (use sparingly, only for display/charting)
  */
 export function toNumber(value: string | number | Decimal): number {
   return new Decimal(value).toNumber();
-}
-
-/**
- * Convert to string (for API submission)
- */
-export function toString(value: string | number | Decimal): string {
-  return new Decimal(value).toString();
 }
 
 export const zodDecimal = (options?: {
@@ -162,7 +67,7 @@ export const zodDecimal = (options?: {
 }) =>
   z
     .string()
-    .refine((val) => !isNaN(Number(val)) && val.trim() !== "", {
+    .refine((val) => Number.isFinite(Number(val)) && val.trim() !== "", {
       message: options?.message || "Must be a valid number",
     })
     .refine((val) => options?.min === undefined || Number(val) >= options.min, {

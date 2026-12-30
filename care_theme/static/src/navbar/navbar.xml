@@ -1,9 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
     <t t-inherit="web.NavBar.AppsMenu" t-inherit-mode="extension">
-        <xpath expr="//div[hasclass('o_navbar_apps_menu')]/Dropdown" position="replace">
-            <button class="dropdown-toggle o-no-caret" data-hotkey="h" title="Home" aria-label="Home" t-on-click="() => this.openHome()">
-                <i class="oi" data-icon="apps"/>
+        <xpath expr="//div[hasclass('o_navbar_apps_menu')]/Dropdown" position="before">
+            <button type="button" class="o_care_home_button" title="CARE home" aria-label="CARE home"
+                    t-on-click="() => this.openHome()">
+                <img src="/care_theme/static/src/img/care_logo_on_light.svg" alt="CARE"/>
+            </button>
+        </xpath>
+        <xpath expr="//a[hasclass('o_menu_toggle')]" position="after">
+            <button t-if="!this.isScopedApp" type="button" class="o_care_home_button o_care_mobile_home"
+                    title="CARE home" aria-label="CARE home" t-on-click="() => this.openHome()">
+                <img src="/care_theme/static/src/img/care_icon_on_light.svg" alt="CARE"/>
             </button>
         </xpath>
     </t>

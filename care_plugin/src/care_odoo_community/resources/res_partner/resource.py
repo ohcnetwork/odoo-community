@@ -19,17 +19,16 @@ class OdooPartnerResource:
         metadata = organization.metadata or {}
         email = metadata.get("email", "")
         phone = metadata.get("phone", "")
-        state = "kerala"
 
         data = PartnerData(
             name=organization.name,
             x_care_id=str(organization.external_id),
             email=email,
             phone=phone,
-            state=state,
+            state=metadata.get("state"),
+            country_code=metadata.get("country_code"),
             partner_type=PartnerType.company,
-            agent=False,
-        ).model_dump()
+        ).model_dump(mode="json", exclude_none=True)
 
         response = OdooConnector.call_api("api/add/partner", data)
         return response.get("partner", {}).get("id")

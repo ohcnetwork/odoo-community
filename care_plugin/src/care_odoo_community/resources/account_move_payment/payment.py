@@ -1,313 +1,74 @@
-import logging
-from decimal import Decimal
-
 from care.emr.models.payment_reconciliation import PaymentReconciliation
-from care.emr.resources.base import model_from_cache
-from care.emr.resources.payment_reconciliation.spec import (
-    PaymentReconciliationPaymentMethodOptions,
-)
-from care.emr.resources.tag.config_spec import TagConfigReadSpec
+from care.utils.rounding.rounding import care_round
 
-from care_odoo_community.connector.connector import OdooConnector, OdooError
+from care_odoo_community.connector.connector import CareValidationError
 from care_odoo_community.resources.account_move_payment.spec import (
     AccountMovePaymentApiRequest,
-    AccountPaymentCancelApiRequest,
     BillCounterData,
-    CustomerType,
     JournalType,
-    PaymentMode,
 )
-from care_odoo_community.resources.res_partner.spec import PartnerData, PartnerType
+from care_odoo_community.resources.res_partner.spec import PartnerData
 from care_odoo_community.resources.utils import format_datetime_to_local_date
 from care_odoo_community.settings import plugin_settings
 
-logger = logging.getLogger(__name__)
-
-# Mapping from PaymentReconciliationPaymentMethodOptions to JournalType
-PAYMENT_METHOD_TO_JOURNAL_TYPE: dict[str, JournalType] = {
-    PaymentReconciliationPaymentMethodOptions.cash.value: JournalType.cash,  # Cash payment
-    PaymentReconciliationPaymentMethodOptions.ccca.value: JournalType.card,  # Credit card
-    PaymentReconciliationPaymentMethodOptions.cchk.value: JournalType.bank,  # Certified check
-    PaymentReconciliationPaymentMethodOptions.cdac.value: JournalType.credit,  # Care of Account credit flow
-    PaymentReconciliationPaymentMethodOptions.chck.value: JournalType.bank,  # Check
-    PaymentReconciliationPaymentMethodOptions.ddpo.value: JournalType.bank,  # Direct deposit/payment order
-    PaymentReconciliationPaymentMethodOptions.debc.value: JournalType.debit,  # Debit card
-    "upi": JournalType.upi,  # Not in every version of Care
-}
-
 
 def journal_type_for(payment: PaymentReconciliation) -> JournalType:
-    journal_type = PAYMENT_METHOD_TO_JOURNAL_TYPE.get(payment.method, JournalType.bank)
-    # Odoo only takes money in through the UPI method, so UPI refunds are booked as bank payments
-    if journal_type == JournalType.upi and payment.is_credit_note:
-        return JournalType.bank
-    return journal_type
+    methods = {
+        "cash": JournalType.cash,
+        "ccca": JournalType.card,
+        "debc": JournalType.debit,
+        "cchk": JournalType.bank,
+        "chck": JournalType.bank,
+        "ddpo": JournalType.bank,
+        "upi": JournalType.upi,
+    }
+    if payment.method not in methods:
+        raise CareValidationError("Choose a supported payment method")
+    return methods[payment.method]
 
 
-# Matches no user in Odoo. An empty id would match every user without a Care id.
-NO_CASHIER = "online"
+def counter_for(payment: PaymentReconciliation) -> BillCounterData | None:
+    if not plugin_settings.CARE_ODOO_CASH_SESSIONS or payment.method != "cash":
+        return None
+    if not payment.location or not payment.created_by or payment.location.facility_id != payment.facility_id:
+        raise CareValidationError("Choose a billing counter and cashier in this facility")
+    return BillCounterData(
+        x_care_id=str(payment.location.external_id),
+        cashier_id=str(payment.created_by.external_id),
+        counter_name=payment.location.name,
+        facility_external_id=str(payment.facility.external_id),
+    )
 
 
-def counter_for(payment: PaymentReconciliation) -> BillCounterData:
-    """Odoo books every payment to a counter, but the location is optional in Care."""
-    if payment.location:
-        return BillCounterData(
-            x_care_id=str(payment.location.external_id),
-            cashier_id=str(payment.created_by.external_id) if payment.created_by else NO_CASHIER,
-            counter_name=payment.location.name,
-        )
-    # A payment gateway recorded it, for example from a payment link: there is no cashier
-    if not payment.created_by:
-        return BillCounterData(
-            x_care_id=f"online-{payment.facility.external_id}", cashier_id=NO_CASHIER, counter_name="Online payments"
-        )
-    raise OdooError("Choose the billing counter (location) this payment was made at")
-
-
-class CreditPaymentData:
-    """Data class for credit (Care of Account) payments."""
-
-    def __init__(
-        self,
-        x_care_id: str,
-        amount: Decimal,
-        payment_method_line_id: int,
-        patient_name: str,
-        patient_external_id: str,
-        patient_phone: str | None,
-        payment_date: str,
-        counter_external_id: str,
-        cashier_external_id: str,
-        counter_name: str,
-        invoice_external_id: str | None = None,
-        reference_number: str | None = None,
-    ):
-        self.x_care_id = x_care_id
-        self.amount = amount
-        self.payment_method_line_id = payment_method_line_id
-        self.patient_name = patient_name
-        self.patient_external_id = patient_external_id
-        self.patient_phone = patient_phone
-        self.payment_date = payment_date
-        self.counter_external_id = counter_external_id
-        self.cashier_external_id = cashier_external_id
-        self.counter_name = counter_name
-        self.invoice_external_id = invoice_external_id
-        self.reference_number = reference_number
-
-
-class OdooPaymentResource:
-    # Extension key for credit payment data
-    CREDIT_EXTENSION_KEY = "payment_reconciliation_credit_extension"
-
-    def _get_credit_payment_method_line_id(self, payment: PaymentReconciliation) -> int | None:
-        """
-        Return the payment_method_line_id from the credit extension, or None if unset/invalid.
-
-        The credit extension lives under 'payment_reconciliation_credit_extension' and is
-        only meaningful for cdac (Care of Account) credit payments.
-        """
-        credit_ext = (payment.extensions or {}).get(self.CREDIT_EXTENSION_KEY) or {}
-
-        # Convert string ID to int (matching insurance_company pattern)
-        try:
-            return int(credit_ext.get("payment_method_line_id"))
-        except (ValueError, TypeError):
-            return None
-
-    def has_insurance_tag(self, account_tags: list[int], insurance_tag_external_id: str) -> bool:
-        """
-        Check if any tag in account_tags has an external_id matching insurance_tag_external_id.
-
-        Args:
-            account_tags: List of tag database IDs from the account
-            insurance_tag_external_id: The external_id (UUID) of the insurance tag from settings
-
-        Returns:
-            True if account has the insurance tag, False otherwise
-        """
-        if not insurance_tag_external_id or not account_tags:
-            return False
-
-        for tag_id in account_tags:
-            cached_tag = model_from_cache(TagConfigReadSpec, id=tag_id)
-            if cached_tag and str(cached_tag.get("id")) == insurance_tag_external_id:
-                return True
-        return False
-
-    def sync_payment_to_odoo_api(self, payment_id: str) -> int | None:
-        """
-        Synchronize a Django payment reconciliation to Odoo using the custom addon API.
-
-        Supports both regular payments (cash, card, bank) and credit payments
-        (Care of Account - charity/sponsor/fund).
-
-        For credit payments, the payment_method_line_id must be set in the
-        payment's extensions field under 'payment_reconciliation_credit_extension'.
-
-        IMPORTANT: Cash payments REQUIRE an open session.
-
-        Args:
-            payment_id: External ID of the Django payment reconciliation
-
-        Returns:
-            Odoo payment ID if successful, None otherwise
-
-        Raises:
-            ValidationError: If cash payment attempted without open session
-            ValidationError: If issuer is set but insurance configuration is missing
-        """
-        payment = PaymentReconciliation.objects.select_related(
-            "facility", "account", "account__patient", "target_invoice", "location", "created_by"
-        ).get(external_id=payment_id)
-
-        # Handle insurance company id when issuer is set
-        if payment.issuer_type == "insurer":
-            # Validate insurance configuration
-            insurance_tag_id = plugin_settings.CARE_INSURANCE_TAG_ID
-
-            if not insurance_tag_id:
-                raise OdooError("Insurer payments are not set up: Care needs the insurance tag (CARE_INSURANCE_TAG_ID)")
-
-            # Check if account has the insurance tag
-            # Note: insurance_tag_id is an external_id (UUID), account_tags contains database IDs
-            account_tags = payment.account.tags or []
-            has_insurance_tag_flag = self.has_insurance_tag(account_tags, insurance_tag_id)
-
-            if not has_insurance_tag_flag:
-                raise OdooError("Add the insurance tag to the patient's account before recording an insurer payment")
-
-            # Skip without creating payment in Odoo
-            return None
-
-        counter_data = counter_for(payment)
-
-        # Prepare partner data
-        partner_data = PartnerData(
-            name=payment.account.patient.name,
-            x_care_id=str(payment.account.patient.external_id),
-            partner_type=PartnerType.person,
-            phone=payment.account.patient.phone_number,
-            state="kerala",
-            email="",
-            agent=False,
-        )
-
-        # Determine journal type; cdac (Care of Account) is a credit flow that
-        # carries a payment_method_line_id. The credit/non-credit invariant is
-        # enforced by AccountMovePaymentApiRequest.
-        journal_type = journal_type_for(payment)
-        payment_method_line_id = self._get_credit_payment_method_line_id(payment)
-
-        # Prepare payment data
-        data = AccountMovePaymentApiRequest(
-            journal_x_care_id=str(payment.target_invoice.external_id if payment.target_invoice else ""),
-            x_care_id=str(payment.external_id),
-            amount=float(payment.amount),
-            journal_input=journal_type,
-            payment_method_line_id=payment_method_line_id,
-            bank_reference=payment.reference_number,
-            payment_date=format_datetime_to_local_date(payment.payment_datetime),
-            payment_mode=PaymentMode.send if payment.is_credit_note else PaymentMode.receive,
-            partner_data=partner_data,
-            customer_type=CustomerType.customer,
-            counter_data=counter_data,
-        ).model_dump()
-
-        logger.info("Odoo Payment Data: %s", data)
-
-        response = OdooConnector.call_api("api/account/move/payment", data)
-        return response["payment"]["id"]
-
-    def sync_payment_cancel_to_odoo_api(self, payment_id: str) -> int | None:
-        """
-        Synchronize a cancelled Django payment reconciliation to Odoo using the custom addon API.
-
-        Args:
-            payment_id: External ID of the Django payment reconciliation
-
-        Returns:
-            Odoo payment ID if successful, None otherwise
-        """
-        payment = PaymentReconciliation.objects.get(external_id=payment_id)
-
-        # Insurance payments are never sent to Odoo, so there is nothing to cancel
-        if payment.issuer_type == "insurer":
-            return None
-
-        data = AccountPaymentCancelApiRequest(
-            x_care_id=str(payment.external_id),
-            reason=payment.status,
-        ).model_dump()
-
-        logger.info("Odoo Payment Cancel Data: %s", data)
-
-        response = OdooConnector.call_api("api/account/move/payment/cancel", data)
-        return response["payment"]["id"]
-
-    def sync_credit_payment_to_odoo_api(self, credit_payment: CreditPaymentData) -> int | None:
-        """
-        Synchronize a credit (Care of Account) payment to Odoo.
-
-        Credit payments are made by third parties (charities, sponsors, funds) on behalf of patients.
-        They require a payment_method_line_id which identifies the specific charity/fund in Odoo.
-
-        Args:
-            credit_payment: CreditPaymentData containing payment details
-
-        Returns:
-            Odoo payment ID if successful, None otherwise
-
-        Example usage:
-            from care_odoo_community.resources.account_move_payment.payment import (
-                OdooPaymentResource, CreditPaymentData
-            )
-
-            payment_data = CreditPaymentData(
-                x_care_id="CARE-CREDIT-001",
-                amount=Decimal("2500.00"),
-                payment_method_line_id=42,  # From GET /api/v1/odoo/payment-method-line/
-                patient_name="John Doe",
-                patient_external_id="PATIENT-001",
-                patient_phone="9876543210",
-                payment_date="2026-01-21",
-                counter_external_id="COUNTER-001",
-                cashier_external_id="USER-001",
-                counter_name="OP Counter 1",
-                invoice_external_id="INV-001",  # Optional - for reconciliation
-            )
-
-            odoo_payment_id = OdooPaymentResource().sync_credit_payment_to_odoo_api(payment_data)
-        """
-        partner_data = PartnerData(
-            name=credit_payment.patient_name,
-            x_care_id=credit_payment.patient_external_id,
-            partner_type=PartnerType.person,
-            phone=credit_payment.patient_phone or "",
-            state="kerala",
-            email="",
-            agent=False,
-        )
-
-        data = AccountMovePaymentApiRequest(
-            journal_x_care_id=credit_payment.invoice_external_id or "",
-            x_care_id=credit_payment.x_care_id,
-            amount=credit_payment.amount,
-            journal_input=JournalType.credit,
-            payment_method_line_id=credit_payment.payment_method_line_id,
-            bank_reference=credit_payment.reference_number,
-            payment_date=credit_payment.payment_date,
-            payment_mode=PaymentMode.receive,
-            partner_data=partner_data,
-            customer_type=CustomerType.customer,
-            counter_data=BillCounterData(
-                x_care_id=credit_payment.counter_external_id,
-                cashier_id=credit_payment.cashier_external_id,
-                counter_name=credit_payment.counter_name,
-            ),
-        ).model_dump()
-
-        logger.info("Odoo Credit Payment Data: %s", data)
-
-        response = OdooConnector.call_api("api/account/move/payment", data)
-        return response["payment"]["id"]
+def build_payment_payload(payment: PaymentReconciliation) -> dict:
+    target = payment.target_invoice
+    if target:
+        if (
+            target.account_id != payment.account_id
+            or target.facility_id != payment.facility_id
+            or target.patient_id != payment.account.patient_id
+        ):
+            raise CareValidationError("The invoice must belong to the payment account and patient")
+        if target.deleted or target.status not in {"issued", "balanced"}:
+            raise CareValidationError("Issue the matching invoice before recording the payment")
+        if target.is_refund != payment.is_credit_note:
+            raise CareValidationError("A refund must target a credit note and a receipt must target a sale invoice")
+    if not payment.amount or (payment.amount < 0 and not payment.is_credit_note):
+        raise CareValidationError("Choose a positive payment or record a refund")
+    # CARE stores six decimals. Never silently change the payment to fit the
+    # currency, even when the invoice itself was rounded to whole units.
+    if care_round(payment.amount) != payment.amount:
+        raise CareValidationError("Payment amount exceeds the configured accounting precision")
+    return AccountMovePaymentApiRequest(
+        facility_id=str(payment.facility.external_id),
+        account_id=str(payment.account.external_id),
+        journal_x_care_id=str(target.external_id) if target else None,
+        x_care_id=str(payment.external_id),
+        amount=abs(payment.amount),
+        journal_input=journal_type_for(payment),
+        bank_reference=payment.reference_number,
+        payment_date=format_datetime_to_local_date(payment.payment_datetime or payment.created_date),
+        payment_mode="send" if payment.is_credit_note else "receive",
+        partner_data=PartnerData.patient(payment.account.patient),
+        counter_data=counter_for(payment),
+    ).model_dump(mode="json", exclude_none=True)

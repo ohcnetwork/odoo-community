@@ -2,17 +2,18 @@ import { _t } from "@web/core/l10n/translation";
 
 /** Group, icon and colours of each app on the home screen. An app not listed here goes under More, with its own icon. */
 export const GROUPS = [
-    { id: "finance", name: _t("Finance") },
+    { id: "operations", name: _t("Operations") },
     { id: "staff", name: _t("Staff") },
     { id: "more", name: _t("More") },
 ];
 
 export const APPS = {
-    "account.menu_finance": { group: "finance", icon: "receipt-text", tone: "green", text: _t("Bills and payments") },
-    "care_insurance.menu_insurance_root": { group: "finance", icon: "shield-check", tone: "blue", text: _t("Claims") },
-    "payroll.payroll_menu_root": { group: "finance", icon: "banknote", tone: "amber", text: _t("Salaries") },
-    "stock.menu_stock_root": { group: "finance", icon: "boxes", tone: "violet", text: _t("Stock") },
-    "spreadsheet_dashboard.spreadsheet_dashboard_menu_root": { group: "finance", icon: "layout-dashboard", tone: "sky", text: _t("Reports") },
+    "purchase.menu_purchase_root": { group: "operations", icon: "shopping-cart", tone: "blue", text: _t("Orders and receipts") },
+    "stock.menu_stock_root": { group: "operations", icon: "boxes", tone: "violet", text: _t("Stock and transfers") },
+    "care_inventory.care_menu": { group: "operations", icon: "pill", tone: "green", text: _t("Lots and dispensing") },
+    "account.menu_finance": { group: "operations", icon: "receipt-text", tone: "amber", text: _t("Bills and payments") },
+    "spreadsheet_dashboard.spreadsheet_dashboard_menu_root": { group: "operations", icon: "layout-dashboard", tone: "sky", text: _t("Reports") },
+    "payroll.payroll_menu_root": { group: "staff", icon: "banknote", tone: "amber", text: _t("Salaries") },
     "hr.menu_hr_root": { group: "staff", icon: "users", tone: "rose", text: _t("Records") },
     "care_hr_roster.menu_root": { group: "staff", icon: "calendar-clock", tone: "green", text: _t("Shifts") },
     "hr_attendance.menu_hr_attendance_root": { group: "staff", icon: "clock", tone: "orange", text: _t("Clock in and out") },

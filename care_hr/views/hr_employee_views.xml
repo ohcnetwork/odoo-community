@@ -5,11 +5,6 @@
         <field name="model">hr.employee</field>
         <field name="inherit_id" ref="hr.view_employee_form"/>
         <field name="arch" type="xml">
-            <xpath expr="//header" position="inside">
-                <button name="action_care_give_access" type="object" string="Give Odoo Access" groups="hr.group_hr_manager"
-                        invisible="not user_id or not share" confirm="Email this person a link to set their Odoo password?"/>
-                <field name="share" invisible="1"/>
-            </xpath>
             <xpath expr="//field[@name='department_id']" position="before">
                 <field name="staff_number"/>
                 <field name="care_roles" invisible="not care_roles"/>

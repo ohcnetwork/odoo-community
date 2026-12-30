@@ -1,13 +1,14 @@
-<?xml version="1.0"?>
+<?xml version="1.0" encoding="UTF-8"?>
 <odoo>
     <record id="care_product_category_form_view_inherit" model="ir.ui.view">
         <field name="name">product.category.form.view.inherit.care</field>
         <field name="model">product.category</field>
-        <field name="inherit_id" ref="product.product_category_form_view"></field>
+        <field name="inherit_id" ref="product.product_category_form_view"/>
         <field name="arch" type="xml">
             <xpath expr="//field[@name='parent_id']" position="after">
-                <field name="x_care_id" readonly="1"/>
-
+                <field name="x_care_id" invisible="not x_care_id"/>
+                <field name="care_url" widget="url" text="Open in CARE" invisible="not care_url"/>
+                <field name="care_retired" invisible="not care_retired"/>
             </xpath>
         </field>
     </record>

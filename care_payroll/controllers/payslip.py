@@ -25,11 +25,11 @@ class CarePayslipController(http.Controller):
             raise request.not_found()
         return pdf_response(slip)
 
-    @http.route("/api/care/hr/payslip/<int:slip_id>", type="http", auth="public", methods=["GET"], csrf=False)
+    @http.route("/api/care/hr/payslip/<int:slip_id>", type="http", auth="public", methods=["GET"], csrf=False, save_session=False)
     @care_api
     def care_payslip(self, env, slip_id, x_care_id=None, **kwargs):
         employee = find_employee(env, x_care_id)
-        slip = env["hr.payslip"].sudo().search([("id", "=", slip_id), ("state", "=", "done"), ("employee_id", "=", employee.id)])
+        slip = env["hr.payslip"].sudo().search([("id", "=", slip_id), ("state", "=", "done"), ("company_id", "=", env.company.id), ("employee_id", "=", employee.id)])
         if not slip:
             raise LookupError("Payslip not found")
         return pdf_response(slip)

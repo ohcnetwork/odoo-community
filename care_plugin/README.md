@@ -10,7 +10,7 @@ Build the wheel from a reviewed checkout, place it in the CARE build context and
 [
   {
     "name": "care_odoo_community",
-    "package_name": "/opt/plugins/care_odoo_community-0.5.0-py3-none-any.whl",
+    "package_name": "/opt/plugins/care_odoo_community-0.5.1-py3-none-any.whl",
     "version": ""
   }
 ]

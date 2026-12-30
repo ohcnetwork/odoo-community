@@ -204,6 +204,8 @@ class CareStockBatch(models.Model):
     def _available_for_issue(self, store):
         location = store.location_id
         expiry = self.lot_id.expiration_date
+        removal = self.lot_id.removal_date
+        now = fields.Datetime.now()
         return (
             not self.suspended
             and not store.suspended
@@ -220,7 +222,8 @@ class CareStockBatch(models.Model):
             and location.active
             and location.usage == "internal"
             and location.company_id == self.company_id
-            and (not expiry or expiry > fields.Datetime.now())
+            and (not expiry or expiry > now)
+            and (not removal or removal > now)
         )
 
     @api.model
@@ -249,6 +252,7 @@ class CareStockBatch(models.Model):
         items = []
         for batch in batches:
             expiry = batch.lot_id.expiration_date
+            removal = batch.lot_id.removal_date
             product = batch.product_id
             identity = {}
             if product.care_knowledge_uuid:
@@ -273,6 +277,9 @@ class CareStockBatch(models.Model):
                         "lot_number": batch.lot_id.name or None,
                         "expiration_date": expiry.replace(tzinfo=timezone.utc).isoformat()
                         if expiry
+                        else None,
+                        "removal_date": removal.replace(tzinfo=timezone.utc).isoformat()
+                        if removal
                         else None,
                         "quantity": format(qty, ".6f"),
                     }
@@ -656,7 +663,7 @@ class CareStockEvent(models.Model):
             raise CareError("The quantity does not match the stock unit")
         if outgoing:
             if not original and not batch._available_for_issue(store):
-                raise CareError("Inactive or expired stock cannot be dispensed")
+                raise CareError("Inactive, removed or expired stock cannot be dispensed")
             quants = self._source_quants(batch, store)
             if reserve:
                 reserved_before = sum(quants.mapped("reserved_quantity"))

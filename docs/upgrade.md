@@ -6,6 +6,15 @@ Keep `care_theme` in the add-ons path. On a copy of an existing database, upgrad
 
 The theme is independent of billing, inventory and staff synchronization. To use Odoo's standard appearance, set `ODOO_THEME=false` and uninstall the theme through Odoo. Changing the flag alone leaves an installed theme in place.
 
+## Upgrade from 0.5.0 to 0.5.1
+
+1. Rehearse on copies of both databases. Pause writes and scheduled jobs, drain queued movements and record open reservations. Take coordinated backups of CARE, Odoo and the filestore. For older releases, also apply the cutover precautions below, especially for transfers created before 0.5.0.
+2. Upgrade **CARE Pharmacy Inventory 20.0.2.2.0** first. Keep **CARE Connector 20.0.2.3.0**. With Odoo stopped, run `odoo -d DATABASE -u care_inventory --stop-after-init` and restart it. The upgrade fills missing return operations for linked receipt types. Configured routes are preserved. Confirm a test return goes from the dispensing shelf to the vendor.
+3. Install the **0.5.1** wheel on every CARE process and run `python manage.py migrate`. Verify `0008_stock_removal_date`. Run `python manage.py sync_odoo_inventory` and `python manage.py check_odoo_sync --json`. Check removal dates, expiry, quantities and open holds before restarting workers, Beat and staff access.
+4. Review earlier supplier returns with identical source and destination locations against the vendor record and physical stock. Review past dispenses linked to orders for a different patient, facility or counter with the pharmacy lead. The upgrade does not rewrite completed transfers, patient records or accounting history. Use the hospital's documented correction process.
+
+See the [hospital shift checks](hospital-shift.md) for the failure cases and recovery drills. For rollback, stop writes, reconcile intervening activity and restore both databases, filestore and software together.
+
 ## Upgrade from 0.4.0 to 0.5.0
 
 1. Pause new dispatches. Use the old version to **finish or cancel all in-progress linked transfers** and drain all stock events. An earlier dispatch has no corresponding Odoo reservation. The new version rejects receipt without one. Pause other writes, stop CARE workers and Beat, check both stock ledgers and take coordinated backups.

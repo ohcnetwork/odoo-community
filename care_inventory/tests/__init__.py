@@ -1,1 +1,1 @@
-from . import test_inventory, test_knowledge, test_receipts  # noqa: F401
+from . import test_inventory, test_knowledge, test_receipts, test_hospital  # noqa: F401

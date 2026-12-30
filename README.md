@@ -6,6 +6,8 @@ The Compose setup includes [CARE Theme](care_theme/README.rst). Its app launcher
 
 For [pharmacy setup](docs/inventory-care.md), run `python manage.py sync_odoo_inventory` after enabling inventory sync. The plugin creates stock products and receiving destinations for eligible CARE stores. In Odoo **Purchase**, choose the CARE destination under **Deliver To**, enter the lot and expiry and validate the receipt. The next sync creates the CARE batch. Two strips of ten tablets become 20 loose tablets. No product or lot IDs need to be copied.
 
+Review the [hospital shift rehearsal](docs/hospital-shift.md) and [upgrade instructions](docs/upgrade.md) before a pilot.
+
 Open an Odoo invoice or payment and choose **Open in CARE** to see the original document. **View billing account** opens the matching account. Staff can search by the CARE invoice number, payment reference or UUID. Patients, catalog entries and dispensing movements have links to their corresponding CARE records.
 
 | Workflow | Source of truth | What crosses the connection |

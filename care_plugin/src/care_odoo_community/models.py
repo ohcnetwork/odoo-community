@@ -8,6 +8,8 @@ class OdooStock(models.Model):
 
     item = models.OneToOneField("emr.InventoryItem", primary_key=True, on_delete=models.PROTECT)
     synced_at = models.DateTimeField(null=True)
+    # Odoo can withdraw a lot from use before the manufacturer’s printed expiry.
+    removal_date = models.DateTimeField(null=True)
     revision = models.PositiveBigIntegerField(default=0)
 
 

@@ -29,6 +29,14 @@ class DispensingStore(models.Model):
         "stock.picking.type", string="Deliver to", readonly=True, check_company=True, ondelete="restrict"
     )
 
+    def _set_missing_vendor_return_types(self):
+        """Mirror Odoo's warehouse receipt → delivery pairing for existing CARE stores."""
+        for receipt in self.receipt_type_id:
+            if receipt.code == "incoming" and not receipt.return_picking_type_id:
+                outgoing = receipt.warehouse_id.out_type_id
+                if outgoing and outgoing.company_id == receipt.company_id:
+                    receipt.return_picking_type_id = outgoing
+
     @api.model
     def _ensure_stores(self, items):
         if not self.env.user.has_group("stock.group_stock_user") or not self.env.user.has_group(
@@ -40,6 +48,7 @@ class DispensingStore(models.Model):
         if len(set(ids)) != len(ids):
             raise CareError("Duplicate store")
         stores = self.search([("company_id", "=", company.id), ("location_uuid", "in", ids)])
+        stores.sudo()._set_missing_vendor_return_types()
         existing = {store.location_uuid: store for store in stores}
         warehouse = company.sudo().care_warehouse_id
         result = []
@@ -78,6 +87,9 @@ class DispensingStore(models.Model):
                             "sequence_code": f"CARE/{location.id}/IN/",
                             "default_location_src_id": self.env.ref("stock.stock_location_suppliers").id,
                             "default_location_dest_id": location.id,
+                            # Without a return type Odoo reuses the incoming operation
+                            # and routes a vendor return back to this same shelf.
+                            "return_picking_type_id": warehouse.out_type_id.id,
                             "use_create_lots": True,
                             "use_existing_lots": True,
                             "sequence": 100,

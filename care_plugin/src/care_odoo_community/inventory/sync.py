@@ -34,6 +34,7 @@ class StockLine(BaseModel):
     quantity: Decimal = Field(ge=0, max_digits=20, decimal_places=6)
     lot_number: str | None
     expiration_date: AwareDatetime | None
+    removal_date: AwareDatetime | None = None
     knowledge_id: UUID | None = None
     odoo_product_id: int | None = Field(default=None, gt=0, strict=True)
     odoo_location_id: int | None = Field(default=None, gt=0, strict=True)
@@ -114,6 +115,7 @@ def _resolve_stock(lines):
     unavailable = receive_products(lines, locations, products)
     quantities = {}
     expirations = {}
+    removals = {}
     imported = {line.product_id for line in lines if line.knowledge_id}
     now = timezone.now()
     for line in lines:
@@ -133,10 +135,15 @@ def _resolve_stock(lines):
             raise OdooError(f"Lot number does not match CARE product {line.product_id}")
         if expirations.setdefault(product.pk, line.expiration_date) != line.expiration_date:
             raise OdooError(f"Conflicting batch expiry for CARE product {line.product_id}")
+        if removals.setdefault(product.pk, line.removal_date) != line.removal_date:
+            raise OdooError(f"Conflicting batch removal dates for CARE product {line.product_id}")
         expiry = line.expiration_date or product.expiration_date
         # CARE dispenses whole units. A partial unit must never be rounded up.
         available = (
-            product.status == "active" and product.external_id not in unavailable and (not expiry or expiry > now)
+            product.status == "active"
+            and product.external_id not in unavailable
+            and (not expiry or expiry > now)
+            and (not line.removal_date or line.removal_date > now)
         )
         quantities[key] = int(line.quantity) if available else 0
 
@@ -147,12 +154,12 @@ def _resolve_stock(lines):
             product.expiration_date = expiry
             product.modified_date = now
             expiry_updates[product.pk] = product
-    return quantities, expiry_updates
+    return quantities, expiry_updates, removals
 
 
 @transaction.atomic
 def _apply_snapshot(snapshot, revisions, requested_at):
-    quantities, expiry_updates = _resolve_stock(snapshot.items)
+    quantities, expiry_updates, removals = _resolve_stock(snapshot.items)
     locations = {location_id for location_id, product_id in quantities}
     items = InventoryItem.objects.filter(Q(location_id__in=locations) | Q(odoostock__isnull=False))
     existing = set(items.values_list("location_id", "product_id"))
@@ -166,10 +173,11 @@ def _apply_snapshot(snapshot, revisions, requested_at):
 
     # Lock in the same order as CARE's lock_inventory_items. No network I/O under these locks.
     locked = list(items.select_for_update(of=("self",)).order_by("pk"))
-    managed = dict(OdooStock.objects.values_list("pk", "revision"))
+    stocks = OdooStock.objects.in_bulk()
+    managed = {pk: stock.revision for pk, stock in stocks.items()}
     # Quantities are already net of all reservations, including CARE's own transfers.
     invalid, unmatched = check_reservations(snapshot.reservations, managed, revisions)
-    refresh, new, retired, changed = [], [], [], []
+    refresh, new, retired, changed, revised_dates = [], [], [], [], []
     for item in locked:
         key = (item.location_id, item.product_id)
         if item.pk in managed:
@@ -178,6 +186,10 @@ def _apply_snapshot(snapshot, revisions, requested_at):
                 continue
             if key in quantities and item.pk not in invalid:
                 refresh.append(item.pk)
+                stock = stocks[item.pk]
+                if stock.removal_date != removals[item.product_id]:
+                    stock.removal_date = removals[item.product_id]
+                    revised_dates.append(stock)
             else:
                 retired.append(item.pk)
         else:
@@ -185,7 +197,7 @@ def _apply_snapshot(snapshot, revisions, requested_at):
                 raise OdooError("Reconcile native stock before connecting this store to Odoo")
             if key not in quantities:
                 continue
-            new.append(OdooStock(item=item, synced_at=requested_at))
+            new.append(OdooStock(item=item, synced_at=requested_at, removal_date=removals[item.product_id]))
 
         quantity = quantities.get(key, 0) if item.status == "active" and item.pk not in invalid else 0
         if item.net_content != quantity:
@@ -195,6 +207,7 @@ def _apply_snapshot(snapshot, revisions, requested_at):
 
     Product.objects.bulk_update(expiry_updates.values(), ["expiration_date", "modified_date"])
     OdooStock.objects.bulk_create(new)
+    OdooStock.objects.bulk_update(revised_dates, ["removal_date"], batch_size=500)
     recover_orphans(unmatched, managed, revisions)
     OdooStock.objects.filter(pk__in=refresh).update(synced_at=requested_at, revision=F("revision") + 1)
     OdooStock.objects.filter(pk__in=retired).update(synced_at=None, revision=F("revision") + 1)

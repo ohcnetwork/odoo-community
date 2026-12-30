@@ -2,6 +2,8 @@
 
 **Scope.** The review started from `ohcnetwork/odoo-community` at `154edac`. It covered the Odoo API, CARE plugin, authentication, identity mapping, purchasing and dispensing, billing and cash, localization, deployment scripts and release contents. The CARE reference was `ohcnetwork/care` at `a9010b62dd5b54e17fcf37dba0289be73333a3c8`. Link destinations were checked against `ohcnetwork/care_fe` at `b88e9ff9e`. The changes live in the extension and require no changes to CARE core. The target is Odoo Community 20, PostgreSQL and Python 3.13. The first migration depends on CARE EMR migration `0090_detectedissue_note`.
 
+The [0.5.1 hospital rehearsal](hospital-shift.md) covers the subsequent counter, warehouse, outage and cashier checks.
+
 ## Findings and changes
 
 | Risk | Original behavior | Change and verification point |

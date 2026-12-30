@@ -357,3 +357,40 @@ class InventoryTests(TestCase):
         self.dispense("3")
         self.patient_return("1")
         self.assert_stock(10)
+
+    def test_removal_date_blocks_new_issues_between_snapshots_without_changing_expiry(self):
+        removal = timezone.now() + timedelta(seconds=30)
+        self.line["removal_date"] = removal.isoformat()
+        reconcile()
+        self.assert_stock(12)
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.expiration_date.isoformat(), self.line["expiration_date"])
+        self.assertEqual(OdooStock.objects.get().removal_date, removal)
+        with patch("care_odoo_community.inventory.transfers.timezone.now", return_value=removal):
+            with self.assertRaisesMessage(ValidationError, "removal date"):
+                self.dispense()
+        self.assertFalse(StockMove.objects.exists())
+        self.line["removal_date"] = (timezone.now() - timedelta(hours=1)).isoformat()
+        reconcile()
+        self.assert_stock(0)
+        self.line["removal_date"] = None
+        reconcile()
+        self.assertIsNone(OdooStock.objects.get().removal_date)
+        self.assert_stock(12)
+
+    def test_inconsistent_withdrawal_dates_across_shelves_reject_the_snapshot(self):
+        other = baker.make("emr.FacilityLocation", facility=self.facility, status="active", inventory_usage="store")
+        self.api.return_value = {
+            "items": [
+                self.line,
+                {
+                    **self.line,
+                    "location_id": str(other.external_id),
+                    "removal_date": timezone.now().isoformat(),
+                },
+            ]
+        }
+        with self.assertRaisesMessage(OdooError, "Conflicting batch removal"):
+            reconcile()
+        self.assert_stock(12)
+        self.assertEqual(InventoryItem.objects.count(), 1)

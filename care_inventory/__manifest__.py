@@ -1,7 +1,7 @@
 {
     "name": "CARE Pharmacy Inventory",
     "summary": "Sync CARE Product Knowledge, receive lots and track transfers, dispenses and returns",
-    "version": "20.0.2.1.0",
+    "version": "20.0.2.2.0",
     "category": "Inventory/Inventory",
     "author": "Open Healthcare Network",
     "website": "https://github.com/ohcnetwork/odoo-community",

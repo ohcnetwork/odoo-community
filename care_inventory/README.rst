@@ -22,7 +22,7 @@ Connect the pharmacy
 4. Create active global or facility-specific Product Knowledge in CARE.
    Set the base unit system and code. Each definition gets a single
    lot-tracked Odoo variant. Verify the dispensing unit on its CARE tab.
-5. Install the companion CARE plugin and apply its migrations. Set
+5. Install the companion CARE plugin 0.5.1 and apply its migrations. Set
    ``CARE_ODOO_INVENTORY_SYNC=true`` or enable paired mode on CARE web,
    workers and Beat. Run ``python manage.py sync_odoo_inventory`` and
    ``python manage.py check_odoo_sync``. Start the workers and one Beat
@@ -40,7 +40,8 @@ Receive and dispense
   excluded from the available quantity.
 * Check Products and lots after the next sync. CARE creates the Product
   for each new batch and updates the store balance. An automatic batch
-  with no future expiry has zero availability. Assign a charge separately
+  with no future expiry has zero availability. Odoo removal dates stop
+  dispensing even before expiry. Assign a charge separately
   in CARE when billing is required.
 * Dispense and record normal-condition patient returns in CARE. View the
   Odoo movements in Dispensing history. Open in CARE links to the source

@@ -5,7 +5,8 @@ from functools import partial
 
 from care.emr.models.inventory_item import InventoryItem
 from care.emr.models.location import FacilityLocation
-from care.emr.models.medication_dispense import MedicationDispense
+from care.emr.models.medication_dispense import DispenseOrder, MedicationDispense
+from care.emr.models.medication_request import MedicationRequest
 from care.emr.models.product import Product
 from care.emr.models.supply_delivery import DeliveryOrder, SupplyDelivery
 from care.emr.models.supply_request import RequestOrder, SupplyRequest
@@ -206,6 +207,34 @@ def _outstanding(stock, dispense_ids):
     return result
 
 
+def _validate_prescription(stock, instance):
+    if not instance.authorizing_request_id:
+        return
+    # A prescriber can withdraw a request while the pharmacy is preparing it.
+    request = (
+        MedicationRequest.objects.select_for_update()
+        .filter(
+            pk=instance.authorizing_request_id,
+            patient_id=instance.patient_id,
+            encounter_id=instance.encounter_id,
+            status="active",
+            do_not_perform=False,
+            deleted=False,
+        )
+        .first()
+    )
+    if not request:
+        raise ValidationError("An active medication request for this patient and encounter is required")
+    if request.requested_product_id and request.requested_product_id != stock.item.product.product_knowledge_id:
+        substitution = instance.substitution or {}
+        if substitution.get("was_substituted") is not True or not (
+            substitution.get("substitution_type") and substitution.get("reason")
+        ):
+            raise ValidationError("Choose the prescribed product or record the substitution and reason")
+    # CARE updates the dispense status on this object after saving the dispense.
+    instance.authorizing_request = request
+
+
 def _validate_dispense(stock, instance):
     item = stock.item
     if (
@@ -214,6 +243,7 @@ def _validate_dispense(stock, instance):
         raise ValidationError("The selected item does not belong to this dispensing location")
     if instance.encounter.patient_id != instance.patient_id:
         raise ValidationError("The dispense and encounter must belong to the same patient")
+    _validate_prescription(stock, instance)
     check_available(stock, instance.quantity)
 
 
@@ -243,6 +273,14 @@ def record_dispense(sender, instance, raw=False, update_fields=None, **kwargs):
         raise ValidationError(
             "Cancel and recreate a dispense to change its item, patient, encounter, location or quantity"
         )
+    if instance.order_id and (not previous or instance.order_id != previous.order_id):
+        if not DispenseOrder.objects.filter(
+            pk=instance.order_id,
+            patient_id=instance.patient_id,
+            facility_id=instance.encounter.facility_id,
+            location_id=instance.location_id,
+        ).exists():
+            raise ValidationError("Choose a dispense order for the same patient, facility and location")
     if update_fields and "status" not in update_fields:
         return
     stock = _locked_stock(instance.item_id)
@@ -253,6 +291,14 @@ def record_dispense(sender, instance, raw=False, update_fields=None, **kwargs):
                 raise ValidationError("Cannot reopen a cancelled dispense")
             return
         if not cancelled:
+            if previous.authorizing_request_id != instance.authorizing_request_id:
+                raise ValidationError("Cancel and recreate a dispense to change its medication request")
+            if previous.status != instance.status and instance.status in {"in_progress", "completed"}:
+                # Preparation already debited the stock. Recheck eligibility without charging it twice.
+                check_available(stock, 0)
+                _validate_prescription(stock, instance)
+            elif previous.substitution != instance.substitution:
+                _validate_prescription(stock, instance)
             return
         outstanding = _outstanding(stock, [instance.external_id])
         if outstanding.get(instance.external_id) != instance.quantity:

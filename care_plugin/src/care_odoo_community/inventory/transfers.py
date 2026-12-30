@@ -47,6 +47,8 @@ def check_available(stock, quantity, *, other_item_id=None):
         seconds=plugin_settings.CARE_ODOO_STOCK_MAX_AGE_SECONDS
     ):
         raise ValidationError("Refresh stock from Odoo and resolve any unfulfilled transfer holds before issuing stock")
+    if stock.removal_date and stock.removal_date <= now:
+        raise ValidationError("This batch has reached its Odoo removal date. Choose another batch")
     item = stock.item
     product = item.product
     if (

@@ -6,7 +6,7 @@ Use Odoo Community 20 on a server where you can install Python add-ons, and CARE
 
 ## Run CARE and Odoo together
 
-1. Install the **CARE Connector** and **CARE Pharmacy Inventory** add-ons. Configure one integration user with inventory, product, billing and partner permissions using the [managed installation steps](#managed-installation). Choose a fiscal localization, configure the journals and test invoice rounding.
+1. Install **CARE Theme**, **CARE Connector** and **CARE Pharmacy Inventory**. The theme is independent of synchronization and can also be used on its own. Configure one integration user with inventory, product, billing and partner permissions using the [managed installation steps](#managed-installation). Choose a fiscal localization, configure the journals and test invoice rounding.
 2. In Odoo **Settings → CARE → CARE web address**, enter the staff-facing web app root, for example `https://care.example.org`. Leave off API paths, queries, secrets and fragments. The address belongs to the active company. A deployment prefix is supported. Use HTTPS outside localhost.
 3. Install the [CARE server plug](../care_plugin/README.md) and run its migrations. Set the same Odoo host, database and service credentials on the API, Celery workers and Beat. In CARE set `CARE_ODOO_PAIRED=true`. This enables service catalog, billing and inventory. You can override any one feature, for example `CARE_ODOO_INVENTORY_SYNC=false` during a phased rollout. Staff and cashier sessions stay off by default.
 4. Before accepting new work, load the existing service catalog, decide which historical bills to import, and complete the [empty store and batch checks](inventory-care.md). Keep front-line writes paused during initial reconciliation. Run the commands below in the CARE environment. Rehearse these imports with fictional data in staging first.
@@ -22,6 +22,14 @@ python manage.py check_odoo_sync
 ```
 
 5. Start the API, workers and one Beat scheduler. New changes dispatch after the CARE transaction commits. Each minute the workers retry the billing, catalog and inventory queues and refresh stock. Check `python manage.py check_odoo_sync --json` for failed deliveries, disabled queues with pending work, stale stock, permissions, rounding, journals and missing links. Check that the company and currency match and that pending counts drain. The check exits nonzero on detected problems.
+
+### Use the CARE workspace
+
+The Compose setup installs `care_theme` by default. On a managed installation, add the module to your Odoo add-ons path, update the Apps list, clear the Apps filter and install **CARE Theme**. Use Odoo's module upgrade action if the original theme is already present. Refresh browser assets after changing the theme.
+
+Open `/odoo` with no startup action to see your apps. The CARE logo returns to the launcher from a record. Use the search button or Ctrl+K to find apps and menus. Odoo permissions determine which entries appear. A direct link still opens its record. A user with an explicit startup action keeps that destination.
+
+The CARE sign-in frame uses Odoo's login form and configured authentication methods. Staff use their Odoo accounts. Access to linked CARE records still requires CARE permissions. The theme does not provision users or establish single sign-on.
 
 ### Follow a record from Odoo
 
@@ -89,6 +97,7 @@ docker compose logs -f odoo-setup
 | ODOO_BILLING | Inherits paired mode | Billing permissions, discount groups and demo journal mappings |
 | ODOO_WHOLE_UNIT_ROUNDING | false | Create a demo whole-unit rule using the chart’s cash difference accounts if billing is enabled and no rule is selected |
 | ODOO_CASH_SESSIONS | false | Cash sessions. Requires billing |
+| ODOO_THEME | true | Install CARE Theme. Set to false before first installation for the standard Odoo appearance. Already installed themes are upgraded. |
 | ODOO_HR | false | Employee and roster modules and HR permission |
 
 Set optional features before startup. Use lowercase `true` to enable one. An existing installation retains its modules when a flag is turned off. The bootstrap updates the dedicated account's assigned groups. It refuses to adopt an unrelated login. A restart does not migrate a legacy installation or change its fiscal country. Keep the database password stable across restarts. Preserve both named volumes and test restoration.

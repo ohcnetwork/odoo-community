@@ -1,0 +1,151 @@
+// The card content can be a login form, a user switcher, MFA or an account recovery step.
+.o_care_login.container {
+    --o-care-primary: #065f46;
+    --portal-primary-color: #065f46;
+    --portal-text-color: #fff;
+
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    max-width: none;
+    min-height: calc(100vh - 54px);
+    min-height: calc(100svh - 54px);
+    padding: 2rem .75rem;
+    border: 2px solid #065f46;
+    border-radius: 6px 6px 16px 16px;
+    background: radial-gradient(circle, rgba(#065f46, .11) 1px, transparent 1px) 0 0 / 16px 16px, #fff;
+    color: #171717;
+    font-family: "Figtree", system-ui, sans-serif;
+
+    > .card {
+        width: 100%;
+        max-width: 384px !important; // Odoo sets an inline maximum on the shared card.
+        min-width: 0;
+        background: transparent !important;
+        overflow-wrap: anywhere;
+
+        @include media-breakpoint-up(md) {
+            outline: 1px solid #e5e5e5;
+            border-radius: 26px;
+            padding: .5rem;
+            background: #fafafa !important;
+        }
+    }
+
+    > .card > .card-body {
+        border: 1px solid #e5e5e5;
+        border-radius: 16px !important;
+        padding: 1.5rem 1.5rem 1rem;
+        background: url("/care_theme/static/src/img/corner_pixels.svg") right top / 144px 96px no-repeat, #fff;
+        box-shadow: 0 10px 15px -3px rgba(#000, .1), 0 4px 6px -4px rgba(#000, .1);
+    }
+
+    .o_care_login_title {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        margin: 0 0 .25rem;
+        color: inherit;
+        font: 600 1.4rem / 1.3 "Figtree", system-ui, sans-serif;
+
+        &::after {
+            content: "";
+            flex: 0 0 32px;
+            height: 30px;
+            background: url("/care_theme/static/src/img/care_icon_on_light.svg") center / contain no-repeat;
+        }
+    }
+
+    .o_care_login_hint {
+        color: #525252;
+        margin-bottom: 1.25rem;
+    }
+
+    .form-label {
+        font-weight: 500;
+    }
+
+    .form-control, .o_show_password {
+        min-height: 44px;
+        border-color: #949494 !important;
+        background: #fff;
+        font-size: 16px;
+    }
+
+    .o_show_password {
+        min-width: 44px;
+    }
+
+    .form-control:focus {
+        border-color: #047857 !important;
+        box-shadow: 0 0 0 3px rgba(#34d399, .35);
+    }
+
+    .oe_login_buttons {
+        gap: .5rem;
+    }
+
+    .btn-primary {
+        --#{$prefix}btn-color: #fff;
+        --#{$prefix}btn-bg: var(--o-care-primary);
+        --#{$prefix}btn-border-color: #064e3b;
+        --#{$prefix}btn-hover-color: #fff;
+        --#{$prefix}btn-hover-bg: #064e3b;
+        --#{$prefix}btn-hover-border-color: #022c22;
+        --#{$prefix}btn-active-color: #fff;
+        --#{$prefix}btn-active-bg: #064e3b;
+        --#{$prefix}btn-active-border-color: #022c22;
+        --#{$prefix}btn-disabled-bg: var(--o-care-primary);
+        --#{$prefix}btn-disabled-border-color: #022c22;
+        min-height: 44px;
+        border-radius: 8px;
+        font-weight: 600;
+    }
+
+    .o_login_auth .list-group-item {
+        min-height: 44px;
+        font-weight: 500;
+    }
+
+    a:not(.btn), .btn-link {
+        color: var(--o-care-primary);
+    }
+
+    :is(a, button):focus-visible {
+        outline: 2px solid var(--o-care-primary);
+        outline-offset: 2px;
+    }
+
+    .card-body > .border-top {
+        margin-top: 1rem !important;
+        padding-top: .75rem !important;
+    }
+
+    @media (max-width: 360px) {
+        > .card > .card-body {
+            padding: 1rem;
+        }
+    }
+}
+
+// Stay in normal flow so the footer cannot overlap long forms or a mobile keyboard.
+.o_care_login_strip {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 1.25rem;
+    min-height: 54px;
+    padding: .5rem;
+    background: linear-gradient(100deg, #065f46, #047857, #065f46);
+
+    img + img {
+        box-sizing: content-box;
+        border-inline-start: 1px solid #34d399;
+        padding-block: .25rem;
+        padding-inline-start: 1.25rem;
+    }
+}

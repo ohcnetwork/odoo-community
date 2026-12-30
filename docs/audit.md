@@ -6,7 +6,8 @@
 
 | Risk | Original behavior | Change and verification point |
 | --- | --- | --- |
-| High | CARE identity handling in the user sync, staff actions and login theme could grant Odoo access or change an existing login. The bootstrap granted administrative permissions. | Removed the login theme, password reset and automatic account provisioning paths. Odoo manages sign-in, passkeys and invitations. Staff and cash attribution require existing links. Check the service account has a single company and only the groups needed. |
+| High | CARE identity handling in the user sync and staff actions could grant Odoo access or change an existing login. The bootstrap granted administrative permissions. | Removed the connector’s password reset and automatic account provisioning paths. Odoo manages sign-in, passkeys and invitations. Staff and cash attribution require existing links. Check the service account has a single company and only the groups needed. |
+| Medium | The original CARE theme hid the passkey option when it was the only extra sign-in method. Its launcher included a retired claims entry. | Keep the CARE design, home screen, app shortcuts and login frame. Preserve Odoo’s authentication controls. Use Odoo’s permitted apps and add shortcuts for purchasing and dispensing. |
 | High | Generic Odoo credentials could be accepted by integration routes. Shared lookups could match a different company. Catching an error after a write could leave partial data. | Centralized non-interactive authentication in `care_connector/authentication`. Require internal service group membership, a writable credential and business permissions. Restrict the company context. Use savepoints, scoped lookups and database constraints. Check access denials, company separation and rollback in the HTTP tests. |
 | High | The previous transport could log credentials or patient details. Some handlers returned internal errors. | Remove payload, query and credential logging from the connector. Disable redirects, bound network timeouts and limit error responses. Billing transmits the minimum customer fields used by the workflow. Stock API payloads omit patient IDs and names. Inspect proxy, worker and database logging separately. |
 | High | CARE delivery updates created vendor bills from orders, with reference-site receipt sequences, supplier exceptions and a payout workflow. There was no matching Odoo dispensing ledger. | Retire the vendor bill, GRN and payout integrations. Use native Odoo purchase orders, actual receipts, transfers, stock counts and returns. The new `care_inventory` add-on exposes exact unreserved stock and posts a unique movement for each CARE issue or return allocation and reversal. |
@@ -19,7 +20,7 @@
 | High | Cash operations and counter selection lacked consistent facility, actor and location checks. | Scope the CARE routes by payment permission and location, Odoo counters by facility and company and operations by session owner. Guard closed balances and outstanding transfers. Reconcile pending payments before closing. |
 | High | Insurance tags, insurer payment rules and claims reflected a different workflow. | Removed the insurance add-on, claim paths, configuration and related billing fields. Patient payments are in scope. Third-party settlements and adjustments stay outside this export. Preserve legally required historical records using the [upgrade plan](upgrade.md). |
 | Medium | State, tax, bank and cash defaults assumed a particular jurisdiction. | Move GST classification, PAN, HSN/SAC and UPI handling to `care_l10n_in`. Generic billing uses existing configured sales taxes and journals. Cash uses company currency and configured denominations. Verify India setup against representative invoices with a local accountant. |
-| Medium | The repository mixed deployment code and multiple HR, payroll, finance and UI projects. | Package five explicit add-ons. Include manifests, descriptions, icons and tests. Keep the CARE Python package and optional cash frontend separate. Staff integration is opt-in. Exclude lifecycle, training, roster and payroll projects from the Odoo Apps bundle. |
+| Medium | The repository mixed deployment code and multiple HR, payroll, finance and UI projects. | Package six explicit add-ons including the CARE theme. Include manifests, descriptions, icons and tests. Keep the CARE Python package and optional cash frontend separate. Staff integration is opt-in. Exclude lifecycle, training, roster and payroll projects from the Odoo Apps bundle. |
 
 ## Operating boundaries
 
@@ -43,6 +44,7 @@ The tests used native Odoo Community 20.0, PostgreSQL 17 and the CARE revision a
 | Odoo connector | 33 passed | Authentication, API key access, company isolation, rollback, catalog updates, document links, prior release fingerprints, refunds, payment limits and cancellation rules |
 | Odoo pharmacy | 10 passed | Lot and untracked stock, unmapped receipts, reservations, expiry, permissions, movement links and reversals |
 | Odoo India, cash and discounts | 15 passed | Six localization tests, eight cash tests and one discount test |
+| CARE Theme | 5 passed | Upgraded the original theme. Verified native login and recovery, asset compilation, passkey visibility, app navigation and returning home. Two tests used Chromium |
 | Optional Odoo staff and roster | 25 passed | Staff update and retirement, restricted access, roster management and explicit leave permission |
 | Cash frontend | 4 passed | Type checking, lint and production build also passed. npm audit found no known advisories at review time |
 
@@ -50,7 +52,7 @@ The service account bootstrap ran twice on the same local company. The packaging
 
 ### Browser walkthrough
 
-The local walkthrough used fictional records in Odoo Community 20 and CARE. We followed Odoo links to the source invoice, payment, dispense, patient return, credit note and pharmacy inventory. Both applications showed a paid 195.00 invoice, the same bank payment reference and a 25.00 credit for four packs. The stock views showed ten units of lot LIVE-001 available after the return.
+The local walkthrough used fictional records in Odoo Community 20 with CARE Theme and in CARE. We also checked mobile sign-in, the launcher, app search and a direct invoice link. We followed Odoo links to the source invoice, payment, dispense, patient return, credit note and pharmacy inventory. Both applications showed a paid 195.00 invoice, the same bank payment reference and a 25.00 credit for four packs. The stock views showed ten units of lot LIVE-001 available after the return.
 
 The walkthrough shows existing records in tabs opened before filming. The financial documents came from the CARE billing sync. The pharmacy orders used fixtures matching the live stock test and the final CARE quantity came from Odoo reconciliation. The video demonstrates navigation and the resulting balances. The separate paired API test above exercised the stock and billing writes. Only the isolated demo copy of the CARE frontend used USD formatting to match the Odoo test company. The release contains no CARE core or frontend currency change.
 

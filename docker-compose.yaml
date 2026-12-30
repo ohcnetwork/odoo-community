@@ -32,6 +32,7 @@ services:
       ODOO_WHOLE_UNIT_ROUNDING: ${ODOO_WHOLE_UNIT_ROUNDING:-false}
       ODOO_CASH_SESSIONS: ${ODOO_CASH_SESSIONS:-false}
       ODOO_HR: ${ODOO_HR:-false}
+      ODOO_THEME: ${ODOO_THEME:-true}
       ODOO_URL: ${ODOO_URL:-}
       ODOO_COMPANY: ${ODOO_COMPANY:-}
       ODOO_ADMIN_PASSWORD: ${ODOO_ADMIN_PASSWORD:?Set the password of the Odoo admin}

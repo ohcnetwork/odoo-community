@@ -33,9 +33,10 @@ jobs:
           export ODOO_ADMIN_PASSWORD="$(openssl rand -hex 24)"
           docker compose build odoo-setup
           docker compose up -d --wait odoo-db
+          # The opt-in care_theme_browser tag requires native Chrome and websocket-client.
           docker compose run --rm --no-deps -v "$PWD:/mnt/care-addons:ro" odoo-setup \
-            odoo -d care_addon_test -i care_inventory,care_l10n_in,cash_denomination,account_discounts \
-            --test-tags /care_connector,/care_inventory,/care_l10n_in,/cash_denomination,/account_discounts \
+            odoo -d care_addon_test -i care_inventory,care_l10n_in,cash_denomination,account_discounts,care_theme \
+            --test-tags /care_connector,/care_inventory,/care_l10n_in,/cash_denomination,/account_discounts,/care_theme \
             --stop-after-init --max-cron-threads=0
 
   cash-ui:

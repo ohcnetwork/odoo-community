@@ -5,7 +5,8 @@ set -euo pipefail
 [[ -z "${ODOO_COUNTRY:-}" || "$ODOO_COUNTRY" =~ ^[A-Z]{2}$ ]] || { echo "Use an ISO country code" >&2; exit 1; }
 
 # Accept the same spellings as the CARE plugin, including paired mode.
-for feature in ODOO_BILLING ODOO_HR ODOO_CASH_SESSIONS ODOO_WHOLE_UNIT_ROUNDING; do
+ODOO_THEME=${ODOO_THEME:-true}
+for feature in ODOO_BILLING ODOO_HR ODOO_CASH_SESSIONS ODOO_WHOLE_UNIT_ROUNDING ODOO_THEME; do
     value=${!feature:-false}
     case "${value,,}" in
         true|1) export "$feature=true" ;;
@@ -22,6 +23,9 @@ if [[ "${ODOO_CASH_SESSIONS:-false}" == true ]]; then
     modules+=,cash_denomination
 fi
 if [[ "${ODOO_HR:-false}" == true ]]; then modules+=,care_hr_roster; fi
+# -u refreshes an installed theme even if automatic installation is disabled.
+updates=care_connector,$modules,care_theme
+if [[ "$ODOO_THEME" == true ]]; then modules+=,care_theme; fi
 
 run() { /entrypoint.sh odoo "$@"; }
 exists=$(PGPASSWORD=$PASSWORD psql -h "$HOST" -U "$USER" -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '$ODOO_DB'")
@@ -41,8 +45,8 @@ PY
 else
     # An old reference deployment needs reconciliation and uninstalls before upgrading.
     legacy=$(PGPASSWORD=$PASSWORD psql -h "$HOST" -U "$USER" -d "$ODOO_DB" -tAc \
-        "SELECT name FROM ir_module_module WHERE state = 'installed' AND name IN ('care_insurance','care_theme','care_vendor_payments','grn_number_in_vendor_bill')")
+        "SELECT name FROM ir_module_module WHERE state = 'installed' AND name IN ('care_insurance','care_vendor_payments','grn_number_in_vendor_bill')")
     [[ -z "$legacy" ]] || { echo "Legacy modules installed. Follow docs/upgrade.md first." >&2; exit 1; }
 fi
-run -d "$ODOO_DB" -i "$modules" -u "care_connector,$modules" --stop-after-init
+run -d "$ODOO_DB" -i "$modules" -u "$updates" --stop-after-init
 run shell -d "$ODOO_DB" --no-http < /mnt/care-addons/docker/setup.py

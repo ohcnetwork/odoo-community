@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="care_theme.Home">
+        <div class="o_care_home o_action">
+            <div class="o_care_home_inner">
+                <h1 t-out="this.greeting"/>
+                <p class="o_care_home_company" t-out="this.company"/>
+                <button type="button" class="o_care_home_search" t-on-click="() => this.search()">
+                    <i class="o_care_icon" t-att-style="this.iconStyle({ icon: 'search' })"/>
+                    Search apps and menus
+                    <kbd>Ctrl K</kbd>
+                </button>
+                <section t-foreach="this.groups" t-as="group" t-key="group.id" t-attf-class="o_care_home_{{group.id}}">
+                    <h2 t-out="group.name"/>
+                    <div class="o_care_home_apps">
+                        <a t-foreach="group.apps" t-as="app" t-key="app.menu.id"
+                            class="o_app"
+                            t-att-href="this.href(app.menu)"
+                            t-att-data-menu-xmlid="app.menu.xmlid"
+                            t-on-click.prevent="() => this.menus.selectMenu(app.menu)">
+                            <span t-attf-class="o_care_tile_icon o_care_{{app.tone || 'grey'}}">
+                                <i t-if="app.icon || !app.menu.webIconData" class="o_care_icon" t-att-style="this.iconStyle(app)" aria-hidden="true"/>
+                                <img t-else="" t-att-src="app.menu.webIconData" alt=""/>
+                            </span>
+                            <span>
+                                <strong t-out="app.menu.name"/>
+                                <small t-if="app.text" t-out="app.text"/>
+                            </span>
+                        </a>
+                    </div>
+                </section>
+            </div>
+        </div>
+    </t>
+</templates>

@@ -2,6 +2,8 @@
 
 Use Odoo for procurement, receipts, warehouse operations and accounting. Use [CARE](https://github.com/ohcnetwork/care) for clinical care and dispensing. The companion [CARE plugin](care_plugin) connects the two servers. For a paired deployment, set `CARE_ODOO_PAIRED=true` in CARE after configuring the [connection, catalog and inventory](docs/community.md#run-care-and-odoo-together). Set **Settings → CARE → CARE web address** in Odoo to the staff-facing CARE site.
 
+The Compose setup includes [CARE Theme](care_theme/README.rst). Its app launcher, colours, typography and sign-in layout use the CARE design system. Odoo manages accounts, authentication and menu permissions. Select the CARE logo to return home.
+
 Open an Odoo invoice or payment and choose **Open in CARE** to see the original document. **View billing account** opens the matching account. Staff can search by the CARE invoice number, payment reference or UUID. Patients, catalog entries and dispensing movements have links to their corresponding CARE records.
 
 | Workflow | Source of truth | What crosses the connection |
@@ -19,6 +21,7 @@ Open an Odoo invoice or payment and choose **Open in CARE** to see the original 
 
 | Add-on | Purpose |
 | --- | --- |
+| [care_theme](care_theme/README.rst) | CARE sign-in, home screen, app search, navigation and backend styling |
 | [care_connector](care_connector/README.rst) | Company-scoped service authentication, service catalog, customer accounting and payment routes |
 | [care_inventory](care_inventory/README.rst) | Dispensing locations, product and lot mappings, stock availability and movement history |
 | [care_l10n_in](care_l10n_in) | Optional India localization using Odoo's Indian chart, GST, HSN/SAC, PAN and UPI |
@@ -29,11 +32,11 @@ Start with [installation and configuration](docs/community.md). Existing deploym
 
 ## Packaging
 
-Run the following commands from the repository root. The script validates manifest files, XML, CSV, Python syntax, dependencies, description pages and icons. It creates individual add-on archives and one five-module bundle in `dist/`. The wheel installs on the CARE server.
+Run the following commands from the repository root. The script validates manifest files, XML, CSV, Python syntax, dependencies, description pages and icons. It creates individual add-on archives and one six-module bundle in `dist/`. The wheel installs on the CARE server.
 
 ```sh
 python scripts/package_addons.py
 uv build --wheel --out-dir dist care_plugin
 ```
 
-The optional HR, roster, lifecycle, training and payroll projects remain separate from the distribution. The local bootstrap can install staff and roster support. Review the payroll fork and local policies independently before using them. The five-module release has no payroll dependency.
+The optional HR, roster, lifecycle, training and payroll projects remain separate from the distribution. The local bootstrap can install staff and roster support. Review the payroll fork and local policies independently before using them. The six-module release has no payroll dependency.

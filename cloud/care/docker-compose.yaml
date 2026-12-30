@@ -1,14 +1,8 @@
 # Care next to Odoo on the same server. odoo-server adds this file when CARE_DOMAIN is set: see docs/cloud.md
 x-care: &care
   image: care-odoo:latest
-  build: &build
-    context: .
-    dockerfile: cloud/care/Dockerfile
-    target: care
-    args: &args
-      CARE_IMAGE: ${CARE_IMAGE:-ghcr.io/ohcnetwork/care:latest}
-      CARE_WEB_VERSION: ${CARE_WEB_VERSION:-develop}
-      CARE_WEB_DIGEST: ${CARE_WEB_DIGEST:-}
+  # care-setup builds it
+  pull_policy: never
   restart: unless-stopped
   logging: &logging
     driver: json-file
@@ -95,6 +89,14 @@ services:
   # Updates the database and loads the sample hospital into an empty one, then stops
   care-setup:
     <<: *care
+    build: &build
+      context: .
+      dockerfile: cloud/care/Dockerfile
+      target: care
+      args:
+        CARE_IMAGE: ${CARE_IMAGE:-ghcr.io/ohcnetwork/care:latest}
+        CARE_WEB_VERSION: ${CARE_WEB_VERSION:-develop}
+        CARE_WEB_DIGEST: ${CARE_WEB_DIGEST:-}
     restart: "no"
     command: ["/opt/cloud/setup.sh"]
     depends_on:

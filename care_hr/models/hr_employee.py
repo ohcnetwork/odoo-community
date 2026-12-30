@@ -73,8 +73,9 @@ class HrEmployee(models.Model):
         # HR may fill these in Odoo, so Care's blanks don't clear them
         if data.birthday:
             vals["birthday"] = data.birthday
-        if data.gender:
-            vals["sex"] = data.gender if data.gender in ("male", "female") else "other"
+        # Odoo only knows these two, the legal ones. For anyone else HR decides
+        if data.gender in ("male", "female"):
+            vals["sex"] = data.gender
         # Care allows several departments and Odoo one: keep HR's choice while Care still has it
         if departments and employee.department_id.id not in departments:
             vals["department_id"] = departments[0]

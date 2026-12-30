@@ -16,8 +16,9 @@ from django.urls import reverse
 from django.utils import timezone
 from model_bakery import baker
 from rest_framework.test import APIClient, APITestCase, APITransactionTestCase
+from rest_framework_simplejwt.tokens import AccessToken
 
-from care_odoo_community.connector.connector import OdooConnector
+from care_odoo_community.connector.connector import OdooConnectionError, OdooConnector, OdooError
 from care_odoo_community.inventory.tasks import send_stock_moves
 from care_odoo_community.models import OdooStock, OdooStore, StockMove
 from care_odoo_community.settings import plugin_settings
@@ -235,6 +236,40 @@ class PharmacyAPITests(CounterFixtures, APITestCase):
         self.assertEqual(self.update_dispense(last.data["id"], "completed").status_code, 200)
         self.assert_balances(5)
 
+    def test_reservation_failure_shows_staff_guidance_instead_of_upstream_diagnostics(self):
+        for failure in (
+            OdooConnectionError("Odoo unavailable"),
+            OdooError("Odoo rejected internal location 123", http_status=409),
+            {"message": "private reservation data"},
+        ):
+            with self.subTest(failure=failure):
+                self.api.side_effect = [failure]
+                response = self.dispense(status="preparation")
+                self.assertEqual(response.status_code, 400, response.data)
+                self.assertIn("Could not reserve this batch", response.data["errors"][0]["msg"])
+                self.assertNotIn("odoo", str(response.data).lower())
+                self.assertNotIn("internal location", str(response.data))
+                self.assertNotIn("private reservation data", str(response.data))
+                self.assertFalse(MedicationDispense.objects.exists())
+                self.assertFalse(StockMove.objects.exists())
+                self.assert_balances(10)
+
+    def test_failed_handover_keeps_the_hold_and_allows_cancellation(self):
+        prepared = self.dispense(status="preparation")
+        self.assertEqual(prepared.status_code, 200, prepared.data)
+        dispense_id = prepared.data["id"]
+        self.api.side_effect = OdooError("Odoo rejected internal reservation 123")
+        response = self.update_dispense(dispense_id, "completed")
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertIn("Do not hand over", response.data["errors"][0]["msg"])
+        self.assertNotIn("odoo", str(response.data).lower())
+        self.assertEqual(MedicationDispense.objects.get().status, "preparation")
+        self.assertEqual(StockMove.objects.get().action, "hold_dispense")
+        self.assert_balances(8)
+        self.assertEqual(self.update_dispense(dispense_id, "cancelled").status_code, 200)
+        self.assertEqual(StockMove.objects.get().action, "release_dispense")
+        self.assert_balances(8)
+
     def test_handover_reduces_free_balance_after_an_external_withdrawal(self):
         preparation = self.dispense(3, status="preparation")
         self.assertEqual(preparation.status_code, 200, preparation.data)
@@ -419,7 +454,30 @@ class PharmacyAPITests(CounterFixtures, APITestCase):
                 again = self.dispense(**payload)
                 self.assertEqual(again.status_code, 400, again.data)
                 self.assertIn("already includes this batch", str(again.data))
+                payload["create_dispense_order"] = {"alternate_identifier": f"{key}-retry"}
+                retry = self.dispense(**payload)
+                self.assertEqual(retry.status_code, 400, retry.data)
+                self.assertIn("already being prepared", retry.data["errors"][0]["msg"])
         self.assertEqual(self.api.call_count, 2)
+        self.assert_balances(6)
+
+    def test_new_order_can_complete_a_handed_over_partial(self):
+        request = str(self.prescription().external_id)
+        first = self.dispense(
+            status="preparation",
+            authorizing_request=request,
+            create_dispense_order={"alternate_identifier": "first"},
+            fully_dispensed=False,
+        )
+        self.assertEqual(first.status_code, 200, first.data)
+        self.assertEqual(self.update_dispense(first.data["id"], "completed").status_code, 200)
+        remainder = self.dispense(
+            status="preparation",
+            authorizing_request=request,
+            create_dispense_order={"alternate_identifier": "remainder"},
+            fully_dispensed=True,
+        )
+        self.assertEqual(remainder.status_code, 200, remainder.data)
         self.assert_balances(6)
 
     def test_consumable_without_a_prescription_still_reserves_units(self):
@@ -603,6 +661,56 @@ class PharmacyAPITests(CounterFixtures, APITestCase):
 
 
 class PharmacyConcurrencyTests(CounterFixtures, APITransactionTestCase):
+    def test_standard_checkout_accepts_split_lots_only_within_one_batch_request(self):
+        # The standard pharmacy client sets the same timestamp and final flag on
+        # every lot. Use real batch transactions so a retry gets a new transaction.
+        when_prepared = timezone.now().isoformat()
+
+        def checkout(request, *items):
+            requests = [
+                {
+                    "url": reverse("medication-dispense-list"),
+                    "method": "POST",
+                    "reference_id": f"dispense_lot_{item.external_id}",
+                    "body": {
+                        "status": "preparation",
+                        "when_prepared": when_prepared,
+                        "encounter": str(self.encounter.external_id),
+                        "location": str(self.counter.external_id),
+                        "authorizing_request": str(request.external_id),
+                        "item": str(item.external_id),
+                        "quantity": "1",
+                        "fully_dispensed": True,
+                        "create_dispense_order": {"alternate_identifier": str(request.external_id)},
+                    },
+                }
+                for item in items
+            ]
+            return self.client.post(
+                reverse("batch-requests-list"),
+                {"requests": requests},
+                format="json",
+                HTTP_AUTHORIZATION=f"Bearer {AccessToken.for_user(self.dispenser)}",
+            )
+
+        request = self.prescription()
+        first = checkout(request, self.item)
+        self.assertEqual(first.status_code, 200, first.data)
+        later = checkout(request, self.second_lot)
+        self.assertEqual(later.status_code, 400, later.data)
+        self.assertIn("fully dispensed", str(later.data))
+        self.api.assert_called_once()
+
+        split = checkout(self.prescription(), self.item, self.second_lot)
+        self.assertEqual(split.status_code, 200, split.data)
+        lines = split.data["results"]
+        self.assertEqual(len(lines), 2)
+        self.assertEqual(lines[0]["data"]["order"]["id"], lines[1]["data"]["order"]["id"])
+        self.assertEqual(StockMove.objects.filter(action="hold_dispense").count(), 3)
+        self.item.refresh_from_db()
+        self.second_lot.refresh_from_db()
+        self.assertEqual((self.item.net_content, self.second_lot.net_content), (8, 7))
+
     def test_two_counters_racing_for_the_same_request_only_reserve_once(self):
         request = self.prescription()
         second = self.staff(MedicationPermissions.write_medication_dispense, org=self.other_org)

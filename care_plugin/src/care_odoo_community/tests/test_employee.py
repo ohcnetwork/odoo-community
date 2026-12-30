@@ -38,7 +38,16 @@ class OdooTestCase(CareAPITestBase):
             return {"employee": {"id": 7}}
         if endpoint == "api/care/hr/workload":
             return {"saved": len(data["workload"]), "skipped": 0}
-        return {"user": {"id": 1}, "employee": {"staff_number": "EMP1"}}
+        return {
+            "user": {"id": 1},
+            "employee": {
+                "staff_number": "EMP1",
+                "source": "Odoo",
+                "forms": [{"title": "Feedback", "url": "https://hr.example.org/form", "odoo_id": 7}],
+                "payslips": [{"id": 12, "net": 100}],
+                "appraisal": None,
+            },
+        }
 
     def sent(self, endpoint="api/care/hr/employee"):
         return [call.args[1] for call in self.call_api.call_args_list if call.args[0] == endpoint]
@@ -149,7 +158,16 @@ class EmployeeSyncTests(OdooTestCase):
         self.assertIn(self.client.get(url).status_code, (401, 403))
         self.client.force_authenticate(user=user)
         answer = self.client.get(url, {"x_care_id": str(self.admin.external_id)})
-        self.assertEqual((answer.status_code, answer.json()["staff_number"]), (200, "EMP1"))
+        self.assertEqual(answer.status_code, 200)
+        self.assertEqual(
+            answer.json(),
+            {
+                "staff_number": "EMP1",
+                "forms": [{"title": "Feedback", "url": "https://hr.example.org/form"}],
+                "payslips": [{"id": 12, "net": 100}],
+                "appraisal": None,
+            },
+        )
         self.assertEqual(self.call_api.call_args.args[0], f"api/care/hr/self-service?x_care_id={user.external_id}")
 
         with mock.patch.object(OdooConnector, "download", return_value=b"%PDF-1") as download:

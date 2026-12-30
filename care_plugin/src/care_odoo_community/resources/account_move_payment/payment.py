@@ -1,7 +1,7 @@
 from care.emr.models.payment_reconciliation import PaymentReconciliation
 from care.utils.rounding.rounding import care_round
 
-from care_odoo_community.connector.connector import OdooError
+from care_odoo_community.connector.connector import CareValidationError
 from care_odoo_community.resources.account_move_payment.spec import (
     AccountMovePaymentApiRequest,
     BillCounterData,
@@ -23,7 +23,7 @@ def journal_type_for(payment: PaymentReconciliation) -> JournalType:
         "upi": JournalType.upi,
     }
     if payment.method not in methods:
-        raise OdooError("Unsupported CARE payment method")
+        raise CareValidationError("Choose a supported payment method")
     return methods[payment.method]
 
 
@@ -31,7 +31,7 @@ def counter_for(payment: PaymentReconciliation) -> BillCounterData | None:
     if not plugin_settings.CARE_ODOO_CASH_SESSIONS or payment.method != "cash":
         return None
     if not payment.location or not payment.created_by or payment.location.facility_id != payment.facility_id:
-        raise OdooError("Choose a billing counter and cashier in this facility")
+        raise CareValidationError("Choose a billing counter and cashier in this facility")
     return BillCounterData(
         x_care_id=str(payment.location.external_id),
         cashier_id=str(payment.created_by.external_id),
@@ -48,17 +48,17 @@ def build_payment_payload(payment: PaymentReconciliation) -> dict:
             or target.facility_id != payment.facility_id
             or target.patient_id != payment.account.patient_id
         ):
-            raise OdooError("The invoice must belong to the payment account and patient")
+            raise CareValidationError("The invoice must belong to the payment account and patient")
         if target.deleted or target.status not in {"issued", "balanced"}:
-            raise OdooError("Issue the matching invoice before recording the payment")
+            raise CareValidationError("Issue the matching invoice before recording the payment")
         if target.is_refund != payment.is_credit_note:
-            raise OdooError("A refund must target a credit note and a receipt must target a sale invoice")
+            raise CareValidationError("A refund must target a credit note and a receipt must target a sale invoice")
     if not payment.amount or (payment.amount < 0 and not payment.is_credit_note):
-        raise OdooError("Choose a positive payment or record a refund")
+        raise CareValidationError("Choose a positive payment or record a refund")
     # CARE stores six decimals. Never silently change the payment to fit the
     # currency, even when the invoice itself was rounded to whole units.
     if care_round(payment.amount) != payment.amount:
-        raise OdooError("Payment amount exceeds the configured accounting precision")
+        raise CareValidationError("Payment amount exceeds the configured accounting precision")
     return AccountMovePaymentApiRequest(
         facility_id=str(payment.facility.external_id),
         account_id=str(payment.account.external_id),

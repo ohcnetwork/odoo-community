@@ -3,12 +3,17 @@ from decimal import Decimal
 from care.emr.models.charge_item import ChargeItem
 from care.emr.models.invoice import Invoice
 
-from care_odoo_community.connector.connector import OdooError
+from care_odoo_community.connector.connector import CareValidationError
 from care_odoo_community.resources.account_move.spec import AccountMoveApiRequest, InvoiceItem
 from care_odoo_community.resources.product_category.spec import CategoryData
 from care_odoo_community.resources.product_product.spec import ProductData
 from care_odoo_community.resources.res_partner.spec import PartnerData
-from care_odoo_community.resources.utils import format_datetime_to_local_date, get_all_discounts, taxes_for
+from care_odoo_community.resources.utils import (
+    format_datetime_to_local_date,
+    get_all_discounts,
+    taxes_for,
+    validate_price_components,
+)
 
 
 def _charge_amounts(charge, base):
@@ -20,19 +25,19 @@ def _charge_amounts(charge, base):
         kind = component["monetary_component_type"]
         if kind in ("base", "surcharge", "tax", "discount"):
             if component.get("amount") is None:
-                raise OdooError("An applied charge component has no amount")
+                raise CareValidationError("An applied charge component has no amount")
             amounts[kind] = amounts.get(kind, Decimal(0)) + Decimal(str(component["amount"]))
     if (
         any(c["monetary_component_type"] == "surcharge" for c in charge.unit_price_components)
         and "surcharge" not in amounts
     ):
-        raise OdooError("A surcharge needs its applied amount before invoicing")
+        raise CareValidationError("A surcharge needs its applied amount before invoicing")
     price = Decimal(str(base))
     if amounts.get("surcharge"):
         price += amounts["surcharge"] / abs(charge.quantity)
     if charge.total_price is None:
         if amounts:
-            raise OdooError("An applied charge needs its total price")
+            raise CareValidationError("An applied charge needs its total price")
         return price, None, None
     total = charge.total_price
     tax = amounts.get("tax", Decimal(0))
@@ -42,7 +47,7 @@ def _charge_amounts(charge, base):
 def build_invoice_payload(invoice: Invoice) -> dict:
     """Capture the applied charges before a later cancellation can detach them."""
     if invoice.account.patient_id != invoice.patient_id:
-        raise OdooError("The invoice must belong to the account patient")
+        raise CareValidationError("The invoice must belong to the account patient")
     charges = ChargeItem.objects.filter(paid_invoice=invoice).select_related("charge_item_definition__category__parent")
     items = []
     for charge in charges.order_by("id"):
@@ -51,12 +56,14 @@ def build_invoice_payload(invoice: Invoice) -> dict:
             or charge.patient_id != invoice.patient_id
             or charge.facility_id != invoice.facility_id
         ):
-            raise OdooError("Invoice contains an unrelated charge")
+            raise CareValidationError("Invoice contains an unrelated charge")
         definition = charge.charge_item_definition
         components = charge.unit_price_components or []
+        validate_price_components(components)
+        validate_price_components(charge.total_price_components or [])
         bases = [c.get("amount") for c in components if c["monetary_component_type"] == "base"]
         if len(bases) != 1 or bases[0] is None or not charge.quantity:
-            raise OdooError("A charge needs one base price and a quantity")
+            raise CareValidationError("A charge needs one base price and a quantity")
         base = bases[0]
         price, subtotal, total = _charge_amounts(charge, base)
         product = ProductData(
@@ -79,7 +86,7 @@ def build_invoice_payload(invoice: Invoice) -> dict:
             )
         )
     if not items:
-        raise OdooError("An issued invoice needs charges")
+        raise CareValidationError("An issued invoice needs charges")
     # CARE permits a blank issue date. Freeze the issuance timestamp in this event.
     date = format_datetime_to_local_date(invoice.issue_date or invoice.modified_date)
     return AccountMoveApiRequest(

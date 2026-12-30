@@ -2,6 +2,8 @@
 
 Install this Python package on the CARE API, worker and Beat scheduler. The [Odoo modules](../docs/community.md) run on the Odoo server. Use one integration per CARE deployment and Odoo company. Remove the Enterprise plug `care_odoo` before enabling this one. Running both would duplicate writes.
 
+The integration runs on the server. Keep the standard CARE inventory, pharmacy and billing screens. The plugin returns ordinary stock and billing validation messages to staff. Operators check synchronization with `python manage.py check_odoo_sync --json`. Links to CARE appear on the corresponding Odoo documents.
+
 ## Install
 
 Build the wheel from a reviewed checkout, place it in the CARE build context and add this entry to CARE's `ADDITIONAL_PLUGS` JSON list. Adjust the path to match the file in the CARE image. The CARE plug manager passes the package path to pip. Keep the same plug list and configuration on all processes.

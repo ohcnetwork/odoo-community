@@ -37,7 +37,7 @@ def validate_transfer_route(order):
         != 2
     ):
         raise ValidationError(
-            "Manage purchases, receipts and transfers in Odoo unless both stores are linked in this facility"
+            "Transfer between two active stores in this facility. Contact the inventory team for purchases or receipts"
         )
 
 
@@ -47,9 +47,9 @@ def check_available(stock, quantity, *, other_item_id=None):
     if not stock.synced_at or now - stock.synced_at > timedelta(
         seconds=plugin_settings.CARE_ODOO_STOCK_MAX_AGE_SECONDS
     ):
-        raise ValidationError("Refresh stock from Odoo and resolve any unfulfilled transfer holds before issuing stock")
+        raise ValidationError("Stock is out of date. Refresh stock before continuing or contact the inventory team")
     if stock.removal_date and stock.removal_date <= now:
-        raise ValidationError("This batch has reached its Odoo removal date. Choose another batch")
+        raise ValidationError("This batch has reached its removal date. Choose another batch")
     item = stock.item
     product = item.product
     if (
@@ -66,13 +66,13 @@ def check_available(stock, quantity, *, other_item_id=None):
             and (product.product_knowledge.deleted or product.product_knowledge.status != "active")
         )
     ):
-        raise ValidationError("This Odoo stock is unavailable for dispensing or transfer")
+        raise ValidationError("This stock is unavailable for dispensing or transfer. Choose another active batch")
     touched = [stock.pk, other_item_id]
     pending = StockMove.objects.filter(Q(stock_id__in=touched) | Q(destination_id__in=touched), sent_at=None)
     if pending.filter(failed_at__isnull=False).exists():
-        raise ValidationError("Resolve failed Odoo stock movements before dispensing or transferring")
+        raise ValidationError("Ask the inventory team to resolve failed stock movements before using this batch")
     if item.net_content - pending_credits(stock) < quantity:
-        raise ValidationError("Wait for Odoo to confirm returned stock or refresh the available balance")
+        raise ValidationError("Insufficient confirmed stock. Refresh the available balance or choose another batch")
 
 
 def _lock_transfer_items(order, source):
@@ -101,7 +101,7 @@ def _lock_transfer_items(order, source):
         raise ValidationError("Transfer the same batch from the exact linked store")
     stock = OdooStock.objects.filter(pk=origin.pk).first()
     if not stock:
-        raise ValidationError("Transfer only a batch received from Odoo")
+        raise ValidationError("Choose a batch with a confirmed balance at the sending store")
     stock.item = origin
     return stock, target
 
@@ -153,7 +153,7 @@ def record_transfer(instance, previous, order, update_fields):
         if "supplied_item_condition" not in update_fields:
             condition = previous.supplied_item_condition
     if status not in CANCELLED and condition == "damaged":
-        raise ValidationError("Resolve damaged stock in Odoo before completing a transfer")
+        raise ValidationError("Report damaged stock to the inventory team before completing a transfer")
     if status == "completed" and condition != "normal":
         raise ValidationError("Confirm usable condition before receiving stock")
     stock, target = _lock_transfer_items(order, instance.supplied_inventory_item)
@@ -187,7 +187,7 @@ def record_transfer(instance, previous, order, update_fields):
             action = Action.TRANSFER
         # Receipt and release are mutually exclusive terminal decisions for one native move.
         if not StockMove.objects.filter(**route, action=Action.RESERVE).update(action=action, sent_at=None):
-            raise ValidationError("No matching Odoo reservation. Reconcile this transfer before continuing")
+            raise ValidationError("No matching stock reservation. Ask the inventory team to check this transfer")
     elif previous.status == "completed" and status in CANCELLED:
         destination = OdooStock.objects.filter(pk=target.pk).first()
         original = StockMove.objects.filter(**route, action=Action.TRANSFER).first()
@@ -198,9 +198,7 @@ def record_transfer(instance, previous, order, update_fields):
             or not destination.synced_at
             or destination.synced_at < original.sent_at
         ):
-            raise ValidationError(
-                "Wait for Odoo to confirm the transfer and refresh the receiving store before reversing"
-            )
+            raise ValidationError("Wait for transfer confirmation and refresh the receiving store before reversing")
         destination.item = target
         check_available(destination, quantity, other_item_id=stock.pk)
         InventoryItem.objects.filter(pk=target.pk).update(

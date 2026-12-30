@@ -14,7 +14,7 @@ from django.db.models import F, Q, Sum
 from django.utils import timezone
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
-from care_odoo_community.connector.connector import OdooConnector, OdooError
+from care_odoo_community.connector.connector import CareValidationError, OdooConnector, OdooError
 from care_odoo_community.inventory.tasks import send_stock_moves
 from care_odoo_community.models import OdooStock, StockMove
 
@@ -88,15 +88,29 @@ def pending_credits(stock):
 
 def _confirm(move, *, handover=False):
     credits = pending_credits(move.stock)
-    response = OdooConnector.call_api("api/care/inventory/reserve", movement_payload(move))
     try:
+        response = OdooConnector.call_api("api/care/inventory/reserve", movement_payload(move))
         ack = Confirmation.model_validate(response)
-    except ValidationError as exc:
-        raise OdooError("Odoo did not confirm the stock reservation") from exc
-    if ack.event_id != move.event_id:
-        raise OdooError("Odoo confirmed a different reservation")
-    if handover and ack.move_id != move.reserved_move_id:
-        raise OdooError("Odoo confirmed a different stock move")
+        if ack.event_id != move.event_id:
+            raise OdooError("Odoo confirmed a different reservation")
+        if handover and ack.move_id != move.reserved_move_id:
+            raise OdooError("Odoo confirmed a different stock move")
+    except (OdooError, ValidationError) as exc:
+        # The upstream rejection and validation input may contain internal data.
+        # Log a correlation ID, never the response body or its error message.
+        logger.error(
+            "Unconfirmed Odoo stock reservation %s (%s, HTTP %s)",
+            move.event_id,
+            type(exc).__name__,
+            getattr(exc, "http_status", None),
+        )
+        if handover:
+            raise CareValidationError(
+                "Could not confirm the stock reservation. Do not hand over this batch. Check with the inventory team"
+            ) from exc
+        raise CareValidationError(
+            "Could not reserve this batch. Refresh the stock balance and check the order before retrying"
+        ) from exc
     # Cap spendable stock at the latest Odoo balance. Preserve any local pending
     # credits, which check_available will exclude until their acknowledgements.
     item = move.stock.item
@@ -110,14 +124,14 @@ def _confirm(move, *, handover=False):
 def reserve_dispense(stock, dispense):
     """CARE holds the inventory row until the patient transaction commits or rolls back."""
     if dispense.quantity <= 0 or dispense.quantity != int(dispense.quantity):
-        raise OdooError("Use a positive whole number of dispensing units")
+        raise CareValidationError("Use a positive whole number of dispensing units")
     if StockMove.objects.filter(
         Q(stock=stock, action=Action.CANCEL_RETURN)
         | Q(destination=stock, action=Action.CANCEL_TRANSFER)
         | Q(stock=stock, action=Action.DISPENSE, reserved_move_id=None),
         sent_at=None,
     ).exists():
-        raise OdooError("Wait for Odoo to confirm earlier withdrawals before dispensing this batch")
+        raise CareValidationError("Wait for confirmation of earlier withdrawals before dispensing this batch")
     completed = dispense.status == "completed"
     move = StockMove(
         stock=stock,
@@ -146,7 +160,7 @@ def finish_dispense(stock, dispense, *, cancel):
         quantity=dispense.quantity,
     ).first()
     if not hold:
-        raise OdooError("No matching dispensing reservation. Reconcile this issue before continuing")
+        raise CareValidationError("No matching dispensing reservation. Ask the inventory team to check this order")
     if not cancel:
         hold.stock = stock
         _confirm(hold, handover=True)
@@ -165,10 +179,10 @@ def reserve(stock, target, delivery):
         | Q(destination=stock, action=Action.CANCEL_TRANSFER),
         sent_at=None,
     ).exists():
-        raise OdooError("Wait for Odoo to confirm earlier withdrawals before dispatching this batch")
+        raise CareValidationError("Wait for confirmation of earlier withdrawals before dispatching this batch")
     destination, created = OdooStock.objects.get_or_create(item=target)
     if target.status != "active" or (created and target.net_content):
-        raise OdooError("Reconcile the receiving store before dispatching this batch")
+        raise CareValidationError("Ask the receiving store to check its stock balance before dispatching this batch")
     move = StockMove(
         stock=stock,
         destination=destination,

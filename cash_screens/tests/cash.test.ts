@@ -55,12 +55,13 @@ test("session actions use the current token and CARE facility", async (context) 
   assert.equal(result.success, true);
 });
 
-test("a failed request cannot appear as an empty counter list", async (context) => {
+test("cash failures preserve the status and hide upstream details", async (context) => {
   token = "care-session";
   context.mock.method(globalThis, "fetch", () =>
-    Response.json({}, { status: 403 }),
+    Response.json({ detail: "Odoo server error" }, { status: 403 }),
   );
   await assert.rejects(loadCounters({ signal: new AbortController().signal }), {
+    message: "CARE cash request failed",
     status: 403,
   });
 });

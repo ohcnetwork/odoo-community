@@ -6,9 +6,18 @@ from care.emr.models import FacilityLocation
 from care.facility.models import Facility
 from care.security.authorization import AuthorizationController
 from care.utils.shortcuts import get_object_or_404
+from pydantic import ValidationError as SchemaError
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
 from care_odoo_community.settings import plugin_settings
+
+
+def cash_record(model, payload):
+    # The EMR exception handler would include the original response in schema errors.
+    try:
+        return model.model_validate(payload).model_dump(mode="json")
+    except SchemaError:
+        raise ValidationError("Could not confirm the cash record. Check the session before retrying") from None
 
 
 class CashViewSet(EMRBaseViewSet):

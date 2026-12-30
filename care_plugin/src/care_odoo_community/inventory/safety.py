@@ -136,6 +136,17 @@ def validate_prescription(stock, instance, previous=None):
             duplicates = duplicates.exclude(status="completed", meta__care_odoo_final=False)
         if duplicates.exists():
             raise ValidationError("This order already includes this batch. Check the existing dispense before retrying")
+        # A fresh submission from the standard checkout may have a different
+        # order key. The lock on this shelf and lot serializes competing saves.
+        # Completed partial fills and other lots in a split fill are independent.
+        if MedicationDispense.objects.filter(
+            patient_id=instance.patient_id,
+            encounter_id=instance.encounter_id,
+            authorizing_request_id=instance.authorizing_request_id,
+            item_id=instance.item_id,
+            status__in=["preparation", "in_progress", "on_hold"],
+        ).exists():
+            raise ValidationError("This batch is already being prepared for this patient. Check the existing order")
 
     product = stock.item.product
     knowledge = product.product_knowledge

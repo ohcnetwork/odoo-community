@@ -37,8 +37,9 @@ class PaymentMethodTests(SimpleTestCase):
 
         self.assertEqual((journal("upi"), journal("upi", is_credit_note=True)), ("upi", "upi"))
         self.assertEqual(journal("ddpo"), "bank")
-        with self.assertRaises(ValidationError):
+        with self.assertRaises(ValidationError) as rejected:
             journal("something new")
+        self.assertEqual(rejected.exception.detail, ["Choose a supported payment method"])
 
     def test_optional_counter(self):
         self.assertIsNone(counter_for(SimpleNamespace(method="ddpo", location=None)))

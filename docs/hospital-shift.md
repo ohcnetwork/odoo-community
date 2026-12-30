@@ -11,6 +11,7 @@ The CARE server requires a live Odoo reservation before accepting a preparation,
 | Two strips of ten | CARE published the product definition. The Odoo receipt supplied one CARE Product with the manufacturer’s lot, expiry and 20 loose tablets |
 | Ward and patient each seek 14 of 20 at once | One request obtained a reservation. Six remained free. A counter with a stale balance could not issue seven or dispatch seven |
 | Two counters attempt a final fill for the same medication request | One succeeded and one was refused. CARE made one reservation call, even though the counters used different shelves |
+| A new checkout ID repeats an open partial or nonprescription preparation | CARE rejected a second reservation for the same patient, encounter, request and batch on that shelf. A subsequent fill after a handed-over partial remained possible |
 | Odoo unavailable | CARE refused new dispensing, handover of an existing preparation and ward dispatch. A preparation retained the original hold while offline |
 | Local write rolls back after assignment | Reconciliation detected both abandoned patient and transfer holds. It released only holds without a corresponding CARE document or event |
 | Repeated completion and cancellation | Duplicate delivery kept the original move ID. A preparation held three units, completion left 17 free and reversal restored 20 |
@@ -65,23 +66,25 @@ The Odoo India tests used a registered Gujarat test company with explicit patien
 | Check | Result for 0.6.0 |
 | --- | --- |
 | Packaged Odoo add-ons | 97 passed with no failures or errors |
-| CARE plugin on PostgreSQL | 167 passed. The five tests requiring a live Odoo instance ran separately |
+| CARE plugin on PostgreSQL | 175 passed. The five tests requiring a live Odoo instance ran separately |
 | CARE with local Odoo over HTTP | Seven passes across the five live tests, a second inventory configuration and the three-store exercise |
-| CARE frontend | Six policy tests and the full TypeScript check passed |
+| Optional cash extension | Four tests, type checking, lint and production build passed |
 | Upgrade from 0.5.1 | Applied `0009_dispense_reservations`. Django detected no missing migrations |
 
 - [Pharmacy API](../care_plugin/src/care_odoo_community/tests/test_pharmacy_api.py) uses non-administrator CARE roles, PostgreSQL transactions and simulated Odoo acknowledgements. Separate Odoo sessions exercise actual competing assignments, completion, release and recovery.
 - [Live receiving and billing](inventory-care.md) uses HTTP against local Odoo. The rehearsal runs stock-only and paired configurations, partial returns, payments, refunds, catalog updates, cancellation, history and document links. Direct worker calls check post-commit work without depending on scheduler timing.
 - [Odoo inventory tests](../care_inventory/tests) exercise packs, expiry, removal, recalls, damage, repeated receipts, vendor returns, native movement protections and revaluation. [Connector tests](../care_connector/tests) cover service and accounting identities, links, company scope and rounding.
-- The browser walkthrough uses the actual CARE frontend with simulated API responses. It shows a separate ward moving from 12 to 15, stock freshness, dispatch and receipt roles, quarantine instructions, the medication guard, purchasing restrictions and the fallback for sites without the extension.
+- Standard CARE request tests cover split lots in one checkout, a repeated submission, an interrupted reservation and a failed handover. They check the messages returned to staff and verify that private error details stay on the server.
 
-### Install the companion CARE frontend
+### Standard CARE screens
 
-The standard CARE frontend owns the inventory and billing screens. The release includes a companion patch for `ohcnetwork/care_fe` at `b88e9ff9e5397c26a69dbecada8bb844e21ca46d`. In that checkout, run `git apply --check /path/to/care-inventory-frontend-0.6.0.patch`, then `git apply /path/to/care-inventory-frontend-0.6.0.patch`. Build and deploy using the site's frontend workflow. If the changes from local commit `512ac10f0` are already present, skip this step.
+Keep the regular pharmacy, ward and billing screens. Staff do not need a second login or a browser extension. A ward receipt can be saved before the available quantity changes. Wait for the correct quantity on the receiving shelf. If the balance remains wrong, contact the inventory team.
 
-The frontend reads the private location status endpoint with the signed-in user's permissions. A missing plug keeps native inventory available. The server enforces reservations, authorization and invoice checks independently of the browser.
+A failed handover gives the pharmacist a direct instruction.
 
-After a timeout, check the patient's existing orders before starting another checkout. Retries in the open checkout reuse the same order identifier. Reloading the page, switching patients or switching stores starts a new checkout. Staff must check earlier partial fills before issuing more units.
+> Could not confirm the stock reservation. Do not hand over this batch. Check with the inventory team
+
+After a timeout, check the patient's existing orders. Submitting checkout again can create a new order identifier. The server blocks the same batch on another open preparation for the same patient, encounter and request. Check earlier partial fills and nonprescription supplies before issuing more units.
 
 ## Pilot checklist
 

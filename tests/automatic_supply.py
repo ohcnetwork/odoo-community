@@ -116,7 +116,19 @@ class AutomaticSupplyTests(APITestCase):
                 path, body, format="json"
             )
             self.assertEqual(response.status_code, 200, response.data)
+            self.assertNotIn("odoo", str(response.data).lower())
             return response.data["id"]
+
+        def refused(response, *, handover=False):
+            self.assertEqual(response.status_code, 400, response.data)
+            message = response.json()["errors"][0]["msg"]
+            self.assertIsInstance(message, str)
+            self.assertIn(
+                "Do not hand over" if handover else "Could not reserve this batch",
+                message,
+            )
+            self.assertNotIn("odoo", str(response.data).lower())
+            self.assertNotIn("Insufficient unreserved stock", str(response.data))
 
         stock = {
             "facility_id": str(facility.external_id),
@@ -224,18 +236,6 @@ class AutomaticSupplyTests(APITestCase):
         reconcile()
         balances("held through refresh", 16, 0)
 
-        def ward_status():
-            response = self.client.get(
-                "/api/care_odoo_community/inventory/status/",
-                {"location_id": str(destination.external_id)},
-            )
-            self.assertEqual(response.status_code, 200, response.data)
-            return response.json()
-
-        self.assertTrue(ward_status()["active"])
-        self.assertIn(
-            str(order.external_id), ward_status()["blocked_receipt_order_ids"]
-        )
         same_user = self.client.put(
             reverse("supply_delivery-detail", kwargs={"external_id": line}),
             {"status": "completed", "supplied_item_condition": "normal"},
@@ -243,16 +243,16 @@ class AutomaticSupplyTests(APITestCase):
         )
         self.assertEqual(same_user.status_code, 403, same_user.data)
         self.client.force_authenticate(user=baker.make("users.User", is_superuser=True))
-        self.assertFalse(ward_status()["blocked_receipt_order_ids"])
         call(
             "supply_delivery-detail",
             {"status": "completed", "supplied_item_condition": "normal"},
             line,
         )
         balances("queued", 16, 0)
-        self.assertIn(str(order.external_id), ward_status()["pending_order_ids"])
+        pending = StockMove.objects.filter(order_id=order.external_id, sent_at=None)
+        self.assertEqual(pending.count(), 1)
         self.assertEqual(send_stock_moves(item.pk), 1)
-        self.assertFalse(ward_status()["pending_order_ids"])
+        self.assertFalse(pending.exists())
         self.client.force_authenticate(user=user)
         balances("confirmed", 16, 4)
         self.assertEqual(odoo_balances(16, 4), [])
@@ -323,17 +323,13 @@ class AutomaticSupplyTests(APITestCase):
                 {**issue, "quantity": 7},
                 format="json",
             )
-            self.assertContains(
-                denied, "Insufficient unreserved stock", status_code=400
-            )
+            refused(denied)
             self.assertFalse(MedicationDispense.objects.exists())
             order, payload = delivery_request(7)
             denied = self.client.post(
                 reverse("supply_delivery-list"), payload, format="json"
             )
-            self.assertContains(
-                denied, "Insufficient unreserved stock", status_code=400
-            )
+            refused(denied)
             self.assertFalse(SupplyDelivery.objects.filter(order=order).exists())
             self.assertFalse(
                 StockMove.objects.filter(order_id=order.external_id).exists()
@@ -351,7 +347,7 @@ class AutomaticSupplyTests(APITestCase):
                 {**issue, "quantity": 2},
                 format="json",
             )
-        self.assertContains(offline, "Unable to reach Odoo", status_code=400)
+        refused(offline)
         self.assertFalse(MedicationDispense.objects.exists())
         balances("disconnected counter", 20, 0)
         # The remote commit can outlive a local rollback, including a failed billing line.
@@ -390,7 +386,7 @@ class AutomaticSupplyTests(APITestCase):
                 {"status": "completed"},
                 format="json",
             )
-        self.assertContains(offline, "Unable to reach Odoo", status_code=400)
+        refused(offline, handover=True)
         self.assertEqual(
             MedicationDispense.objects.get(external_id=dispense).status, "preparation"
         )
@@ -441,7 +437,7 @@ class AutomaticSupplyTests(APITestCase):
             offline = self.client.post(
                 reverse("supply_delivery-list"), payload, format="json"
             )
-        self.assertContains(offline, "Unable to reach Odoo", status_code=400)
+        refused(offline)
         count_stores(20, 0, 0)
         call("supply_delivery-list", payload)
         count_stores(15, 0, 0)

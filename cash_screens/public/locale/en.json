@@ -19,7 +19,7 @@
   "close_with_outstanding_balance": "Close with Outstanding Balance",
   "closed_at": "Closed at",
   "closing": "Closing...",
-  "configure_cash_counters": "Ask an administrator to link an Odoo billing counter to your CARE location.",
+  "configure_cash_counters": "Ask an administrator to link a billing counter to your CARE location.",
   "create_transfer": "Create transfer",
   "creating": "Creating",
   "current_balance": "Current Balance",

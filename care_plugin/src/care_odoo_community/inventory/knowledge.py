@@ -89,13 +89,13 @@ def preserve_knowledge_identity(sender, instance, raw=False, update_fields=None,
         return
     managed = OdooStock.objects.filter(item__product__product_knowledge_id=old.pk).exists()
     if managed and instance.deleted and not old.deleted:
-        raise ValidationError("Retire Product Knowledge linked to Odoo stock instead of deleting it")
+        raise ValidationError("Stock uses this Product Knowledge record. Retire it instead of deleting it")
     previous = KnowledgeEntry.objects.filter(source_id=old.external_id).values_list("payload", flat=True).first()
     if not previous and managed:
         previous = _payload(old)
     if previous and _remapped(previous, _payload(instance)):
         raise ValidationError(
-            "Cannot change the identity, facility, product type or base unit of Odoo Product Knowledge"
+            "Create a new Product Knowledge record to change its identity, facility, product type or base unit"
         )
 
 

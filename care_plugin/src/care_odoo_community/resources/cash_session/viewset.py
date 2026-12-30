@@ -6,7 +6,7 @@ from rest_framework.response import Response
 
 from care_odoo_community.connector.connector import OdooConnector
 from care_odoo_community.models import BillingEvent
-from care_odoo_community.resources.cash_session.base import CashViewSet
+from care_odoo_community.resources.cash_session.base import CashViewSet, cash_record
 from care_odoo_community.resources.cash_session.spec import (
     CloseSessionRequest,
     CounterData,
@@ -19,7 +19,7 @@ class CashSessionViewSet(CashViewSet):
     def _session(self, endpoint, data, method="POST", status=200):
         response = OdooConnector.call_api("api/care/cash/session" + endpoint, data, method)
         session = response["session"]
-        result = SessionData.model_validate(session).model_dump(mode="json") if session else None
+        result = cash_record(SessionData, session) if session else None
         return Response({"success": True, "session": result}, status=status)
 
     def create(self, request, **kwargs):
@@ -67,7 +67,7 @@ class CashSessionViewSet(CashViewSet):
         if status := request.query_params.get("status"):
             params["status"] = status
         response = OdooConnector.call_api("api/care/cash/session/list?" + urlencode(params), {}, "GET")
-        sessions = [SessionData.model_validate(s).model_dump(mode="json") for s in response["sessions"]]
+        sessions = [cash_record(SessionData, s) for s in response["sessions"]]
         return Response({"success": True, "sessions": sessions})
 
     @action(detail=False, methods=["get"], url_path="counters")
@@ -75,9 +75,5 @@ class CashSessionViewSet(CashViewSet):
         params = urlencode({"facility_external_id": str(self.facility.external_id)})
         response = OdooConnector.call_api("api/care/cash/counters?" + params, {}, "GET")
         allowed = {str(pk) for pk in self.locations().values_list("external_id", flat=True)}
-        counters = [
-            CounterData.model_validate(c).model_dump(mode="json")
-            for c in response["counters"]
-            if c.get("x_care_id") in allowed
-        ]
+        counters = [cash_record(CounterData, c) for c in response["counters"] if c.get("x_care_id") in allowed]
         return Response({"success": True, "counters": counters, "count": len(counters)})

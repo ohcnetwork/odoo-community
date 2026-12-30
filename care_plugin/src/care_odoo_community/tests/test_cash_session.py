@@ -34,6 +34,19 @@ class CountersTests(CareAPITestBase):
         self.assertEqual(answer["count"], 1)
 
     @mock.patch("care_odoo_community.connector.connector.OdooConnector.call_api")
+    def test_invalid_cash_records_are_not_exposed_to_staff(self, call_api):
+        user = self.create_super_user()
+        facility = self.create_facility(user=user)
+        self.client.force_authenticate(user=user)
+        for path, key in (("cash-session", "sessions"), ("cash-transfer", "transfers")):
+            call_api.return_value = {key: [{"id": "Odoo private record 123"}]}
+            response = self.client.get(f"/api/care_odoo_community/facility/{facility.external_id}/{path}/")
+            self.assertEqual(response.status_code, 400, response.data)
+            self.assertIn("Check the session", response.data["errors"][0]["msg"])
+            self.assertNotIn("private record", str(response.data))
+            self.assertNotIn("odoo", str(response.data).lower())
+
+    @mock.patch("care_odoo_community.connector.connector.OdooConnector.call_api")
     def test_unrelated_user_cannot_manage_cash(self, call_api):
         facility = self.create_facility(user=self.create_super_user())
         self.client.force_authenticate(user=self.create_user())

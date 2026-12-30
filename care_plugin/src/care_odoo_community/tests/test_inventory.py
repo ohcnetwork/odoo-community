@@ -183,7 +183,7 @@ class InventoryTests(TestCase):
                 "quantity": "2.000000",
             },
         )
-        with self.assertRaisesMessage(ValidationError, "failed Odoo"):
+        with self.assertRaisesMessage(ValidationError, "failed stock movements"):
             self.dispense()
         self.api.side_effect = None
         self.api.return_value = {"event_id": "wrong"}
@@ -277,7 +277,7 @@ class InventoryTests(TestCase):
             ("DeliveryOrder", {"destination": self.location}),
             ("DeliveryOrder", {"origin": self.location, "destination": other}),
         ):
-            with self.assertRaisesMessage(ValidationError, "in Odoo"):
+            with self.assertRaisesMessage(ValidationError, "inventory team for purchases or receipts"):
                 baker.make(f"emr.{order}", **kwargs)
         baker.make("emr.DeliveryOrder", destination=other)
         self.assert_stock(12)
@@ -323,7 +323,7 @@ class InventoryTests(TestCase):
     def test_cannot_change_lot_or_remove_mapped_inventory(self):
         self.product.refresh_from_db()
         self.product.batch = {"lot_number": "L2"}
-        with self.assertRaisesMessage(ValidationError, "managed batch"):
+        with self.assertRaisesMessage(ValidationError, "correct the batch"):
             self.product.save(update_fields=["batch"])
         with self.assertRaisesMessage(ValidationError, "Cannot remove"):
             self.item.delete()
@@ -332,7 +332,7 @@ class InventoryTests(TestCase):
     def test_pending_returns_cannot_fund_new_dispenses(self):
         self.dispense(12)
         self.patient_return(4)
-        with self.assertRaisesMessage(ValidationError, "Wait for Odoo"):
+        with self.assertRaisesMessage(ValidationError, "Insufficient confirmed stock"):
             self.dispense(2)
         self.assertEqual(StockMove.objects.count(), 2)
         self.api.reset_mock()

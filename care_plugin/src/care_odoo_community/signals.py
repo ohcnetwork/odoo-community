@@ -82,7 +82,7 @@ def protect_exported_payment(sender, instance, raw, update_fields, **kwargs):
     """An exported receipt is a financial record. Corrections use cancellation and reissue."""
     if raw or instance._state.adding or not plugin_settings.CARE_ODOO_BILLING_SYNC:
         return
-    from care_odoo_community.connector.connector import OdooError
+    from care_odoo_community.connector.connector import CareValidationError
     from care_odoo_community.models import BillingEvent
 
     tracked = {
@@ -125,7 +125,7 @@ def protect_exported_payment(sender, instance, raw, update_fields, **kwargs):
         ):
             continue
         if getattr(before, field.attname) != field.to_python(value):
-            raise OdooError("Cancel the exported payment and reissue it to change its financial details")
+            raise CareValidationError("Cancel this payment and reissue it to change its financial details")
 
 
 @receiver(post_save, sender=PaymentReconciliation)

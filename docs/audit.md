@@ -4,6 +4,8 @@
 
 The [current hospital rehearsal](hospital-shift.md) and [0.5.1 baseline](hospital-shift-0.5.1.md) cover subsequent counter, warehouse, outage and cashier checks.
 
+The standard CARE interface has no integration-specific controls or status endpoint. The server protects stock and financial writes, even for staff who can open the native forms. CARE validation messages describe the affected task. Operational diagnostics remain available through management commands and server logs.
+
 ## Findings and changes
 
 | Risk | Original behavior | Change and verification point |
@@ -40,7 +42,7 @@ The [current hospital rehearsal](hospital-shift.md) and [0.5.1 baseline](hospita
 
 ## Verification for 0.6.0
 
-The [hospital shift report](hospital-shift.md#verification) covers the packaged Odoo add-ons, CARE plugin, live integration runs and companion frontend. The [cashier exercise](hospital-shift.md#cashier-and-ledger) includes an independent ledger check and a separate payment cancellation drill.
+The [hospital shift report](hospital-shift.md#verification) covers the packaged Odoo add-ons, the CARE plugin, standard checkout requests and live integration runs. The [cashier exercise](hospital-shift.md#cashier-and-ledger) includes an independent ledger check and a separate payment cancellation drill.
 
 ## Earlier verification on disposable databases
 

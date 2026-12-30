@@ -11,6 +11,12 @@ Create the **Product Knowledge** and dispensing store in CARE. Buy and receive s
 | Replenish a store from a warehouse | Odoo internal transfer to the exact dispensing shelf |
 | Set the charge for a batch | CARE Product → Charge Item Definition |
 
+## Staff workflow
+
+Use the existing CARE pharmacy, delivery and inventory screens. Staff need no integration credentials. Assign native CARE roles so dispensing staff have only their required purchasing and inventory permissions. The server blocks supplier receipts and direct stock edits at connected stores even if a form is visible.
+
+When a receipt has been saved, wait for the available quantity on the destination shelf to update before using the units. If confirmation fails, staff should check the existing order and contact the inventory team. Operators can inspect the queue with `python manage.py check_odoo_sync --json`. No polling or integration-specific data is required by the CARE frontend.
+
 ## Before connecting
 
 1. Pair one CARE installation with one Odoo database and one service user's default company. That company may serve multiple CARE facilities. Check [upgrade steps](upgrade.md) before changing a live installation.
@@ -92,7 +98,7 @@ Choose the correct patient, encounter, counter and order. Managed medications re
 ### Prescription controls
 
 - Each counter locks the medication request before accepting a fill. A final fill closes the request to new issues, including attempts against another batch. Omitted completion flags default to final. A single preparation can split a final fill over several lots in the same order and transaction.
-- Use a stable `create_dispense_order.alternate_identifier` for each logical order, including retries. CARE rejects a duplicate active line of the same order, request and lot, including a nonprescription line. A pharmacist can explicitly complete a previously handed-over partial supply. To correct quantity, cancel and replace the original line. Orderless API clients and entirely new orders have no shared retry key. Check for a saved dispense before restarting after a lost response.
+- Use a stable `create_dispense_order.alternate_identifier` for each logical order, including retries. CARE rejects a duplicate active line of the same order, request and lot, including a nonprescription line. A pharmacist can explicitly complete a previously handed-over partial supply. To correct quantity, cancel and replace the original line. The standard checkout may generate a fresh order identifier on resubmission. The server also blocks a second order against the same open preparation for that patient, encounter, request and inventory item, including nonprescription issues. After a handover, a new order for a partial or nonprescription supply can be legitimate. Check existing orders before resubmitting after a lost response.
 - Explicit partial fills stay open. CARE does not supply a structured total authorized quantity on the medication request used here. The pharmacist must verify each partial quantity and any refill or substitution. Use a new request for a new course.
 - Consumables can be issued without a prescription. For approved over-the-counter medications, list the exact Product Knowledge UUIDs in `CARE_ODOO_NONPRESCRIPTION_KNOWLEDGE_IDS`. Review exceptions and any change to the default prescription or separation settings with the pharmacy lead.
 

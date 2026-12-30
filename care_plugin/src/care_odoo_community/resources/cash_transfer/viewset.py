@@ -4,7 +4,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from care_odoo_community.connector.connector import OdooConnector
-from care_odoo_community.resources.cash_session.base import CashViewSet
+from care_odoo_community.resources.cash_session.base import CashViewSet, cash_record
 from care_odoo_community.resources.cash_transfer.spec import (
     AcceptTransferRequest,
     CancelTransferRequest,
@@ -20,7 +20,7 @@ class CashTransferViewSet(CashViewSet):
 
     def _transfers(self, url, data, method):
         response = OdooConnector.call_api("api/care/cash/transfer/" + url, data, method)
-        transfers = [TransferData.model_validate(t).model_dump(mode="json") for t in response["transfers"]]
+        transfers = [cash_record(TransferData, t) for t in response["transfers"]]
         return Response({"success": True, "transfers": transfers})
 
     def list(self, request, **kwargs):
@@ -43,7 +43,7 @@ class CashTransferViewSet(CashViewSet):
         )
         result = OdooConnector.call_api("api/care/cash/transfer", data)
         return Response(
-            {"success": True, "transfer": TransferData.model_validate(result["transfer"]).model_dump(mode="json")},
+            {"success": True, "transfer": cash_record(TransferData, result["transfer"])},
             status=201,
         )
 
@@ -59,9 +59,7 @@ class CashTransferViewSet(CashViewSet):
             }
         )
         response = OdooConnector.call_api(f"api/care/cash/transfer/{int(transfer_id)}/{operation}", data, "PUT")
-        return Response(
-            {"success": True, "transfer": TransferData.model_validate(response["transfer"]).model_dump(mode="json")}
-        )
+        return Response({"success": True, "transfer": cash_record(TransferData, response["transfer"])})
 
     @action(detail=True, methods=["put", "post"], url_path="accept")
     def accept_transfer(self, request, external_id, **kwargs):

@@ -2,10 +2,13 @@ import pickle
 from unittest import mock
 
 import requests
+from care.emr.api.viewsets.base import emr_exception_handler
 from django.test import SimpleTestCase
+from django.urls import Resolver404, resolve
 from rest_framework.exceptions import ValidationError
+from rest_framework.views import exception_handler
 
-from care_odoo_community.connector.connector import OdooConnectionError, OdooConnector, OdooError
+from care_odoo_community.connector.connector import CareValidationError, OdooConnectionError, OdooConnector, OdooError
 
 
 def odoo_answer(status=200, body=None):
@@ -15,6 +18,10 @@ def odoo_answer(status=200, body=None):
 
 
 class CallApiTests(SimpleTestCase):
+    def test_no_browser_inventory_policy_endpoint(self):
+        with self.assertRaises(Resolver404):
+            resolve("/api/care_odoo_community/inventory/status/")
+
     def request(self, **kwargs):
         return mock.patch("care_odoo_community.connector.connector.requests.request", **kwargs)
 
@@ -62,11 +69,27 @@ class CallApiTests(SimpleTestCase):
         self.assertNotIsInstance(raised.exception, OdooConnectionError)
         self.assertEqual(raised.exception.http_status, 400)
 
-    def test_the_reason_reaches_the_screen(self):
-        # Care's screens skip a bare list, which is what a plain text turns into
-        error = OdooError("No open cash session")
-        self.assertEqual((error.detail, str(error)), ({"detail": "No open cash session"}, "No open cash session"))
-        self.assertEqual(str(pickle.loads(pickle.dumps(OdooConnectionError("down")))), "down")
+    def test_remote_diagnostics_do_not_reach_staff(self):
+        for error in (
+            OdooError("Odoo rejected journal private-123", http_status=400),
+            OdooConnectionError("Odoo database private-123 unavailable", http_status=503),
+        ):
+            with self.subTest(error=type(error)):
+                restored = pickle.loads(pickle.dumps(error))
+                self.assertEqual(str(restored), str(error))
+                self.assertEqual(restored.http_status, error.http_status)
+                self.assertEqual(exception_handler(restored, {}).data, {"detail": error.public_detail})
+                for handler in (exception_handler, emr_exception_handler):
+                    response = handler(restored, {})
+                    self.assertEqual(response.status_code, 400)
+                    self.assertNotIn("odoo", str(response.data).lower())
+                    self.assertNotIn("private-123", str(response.data))
+
+    def test_local_validation_is_readable_in_the_emr(self):
+        error = CareValidationError("Choose a billing counter in this facility")
+        response = emr_exception_handler(error, {})
+        self.assertIsInstance(error, OdooError)
+        self.assertEqual(response.data["errors"][0]["msg"], "Choose a billing counter in this facility")
 
     def test_the_password_is_never_logged(self):
         with (

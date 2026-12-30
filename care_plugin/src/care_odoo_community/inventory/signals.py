@@ -46,7 +46,7 @@ def preserve_store(sender, instance, raw=False, **kwargs):
     if _changed(
         old, instance, "deleted", "external_id", "facility_id", "inventory_usage", "status", "parent_id", "mode"
     ):
-        raise ValidationError("Cannot remove, move or repurpose a store managed by Odoo")
+        raise ValidationError("Cannot remove, move or repurpose this store. Contact the inventory team")
 
 
 @receiver(pre_save, sender=InventoryItem)
@@ -73,7 +73,7 @@ def preserve_odoo_quantity(sender, instance, raw=False, update_fields=None, **kw
             ).exists()
         ):
             return
-        raise ValidationError("Only Odoo can add inventory to this store")
+        raise ValidationError("Stock is added automatically on receipt. Ask the inventory team to check the delivery")
     if _changed(old, instance, "external_id", "deleted", "location_id", "product_id", "status"):
         raise ValidationError("Cannot remove, deactivate or remap managed inventory")
     # CARE's sync_inventory_item recomputes from native delivery history under
@@ -81,7 +81,7 @@ def preserve_odoo_quantity(sender, instance, raw=False, update_fields=None, **kw
     if update_fields == {"net_content", "modified_date"} and transaction.get_connection().in_atomic_block:
         instance.net_content = old.net_content
     elif instance.net_content is None or Decimal(instance.net_content) != old.net_content:
-        raise ValidationError("Change managed inventory quantities in Odoo")
+        raise ValidationError("Ask the inventory team to check the stock count before adjusting this balance")
 
 
 @receiver(pre_save, sender=Product)
@@ -92,7 +92,7 @@ def preserve_batch(sender, instance, raw=False, **kwargs):
     if (not old or old.facility_id != instance.facility_id) and OdooStore.objects.filter(
         location__facility_id=instance.facility_id
     ).exists():
-        raise ValidationError("Create the product knowledge in CARE and receive its batches in Odoo")
+        raise ValidationError("Create the Product Knowledge record first. Batches are added automatically on receipt")
     if not old or not OdooStock.objects.filter(item__product_id=instance.pk).exists():
         return
     # CARE's write spec can pass dates and prices as JSON strings.
@@ -111,7 +111,9 @@ def preserve_batch(sender, instance, raw=False, **kwargs):
         Product._meta.get_field(field).get_prep_value(getattr(instance, field)) != getattr(old, field)
         for field in ("expiration_date", "purchase_price")
     ):
-        raise ValidationError("Edit this managed batch in Odoo. Its billing charge can still be set in CARE")
+        raise ValidationError(
+            "Only the billing charge can be changed here. Ask the inventory team to correct the batch"
+        )
 
 
 @receiver(pre_save, sender=DeliveryOrder)
@@ -180,7 +182,9 @@ def _locked_stock(item_id):
     )
     stock = OdooStock.objects.filter(pk=item_id).first()
     if not stock:
-        raise ValidationError("This inventory item is not linked to Odoo")
+        raise ValidationError(
+            "Stock for this batch has not been confirmed. Ask the inventory team to check the receipt"
+        )
     stock.item = item
     return stock
 
@@ -343,7 +347,7 @@ def record_delivery(sender, instance, raw=False, update_fields=None, **kwargs):
     # Never route a movement using unsaved edits to a cached order object.
     order = DeliveryOrder.objects.select_related("origin", "destination").filter(pk=instance.order_id).first()
     if not order or order.supplier_id or (previous and previous.order_id != order.pk):
-        raise ValidationError("Manage receipts in Odoo. Do not change a managed delivery's order")
+        raise ValidationError("Keep the original delivery order. Contact the inventory team for supplier receipts")
     instance.order = order
     if instance.deleted:
         raise ValidationError("Cancel the linked delivery instead of deleting its stock history")
@@ -353,7 +357,7 @@ def record_delivery(sender, instance, raw=False, update_fields=None, **kwargs):
     if order.origin_id:
         return record_transfer(instance, previous, order, update_fields)
     if not order.patient_id:
-        raise ValidationError("Manage receipts for this store in Odoo")
+        raise ValidationError("Contact the inventory team to receive stock for this store")
     if not source or source.location_id != order.destination_id or source.product_id != instance.supplied_item_id:
         raise ValidationError("Return the same product to its original dispensing store")
     if previous and (

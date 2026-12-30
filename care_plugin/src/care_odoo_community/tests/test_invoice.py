@@ -3,6 +3,7 @@ from decimal import Decimal
 from io import StringIO
 from unittest import mock, skipUnless
 
+from care.emr.api.viewsets.base import emr_exception_handler
 from care.emr.models.account import Account
 from care.emr.models.charge_item import ChargeItem
 from care.emr.models.invoice import Invoice
@@ -82,6 +83,33 @@ class PatientBillingCase(CareAPITestBase):
 
 
 class InvoiceTests(PatientBillingCase):
+    def test_invalid_charge_data_is_not_returned_to_staff(self):
+        base = {"monetary_component_type": "base", "amount": "2.10"}
+        tax = {"monetary_component_type": "tax", "code": {"display": "Sales tax"}, "factor": "private input"}
+        for components in ([base, tax], [dict(base, amount="private input")]):
+            ChargeItem.objects.filter(paid_invoice=self.invoice).update(unit_price_components=components)
+            with self.assertRaises(OdooError) as rejected, transaction.atomic():
+                self.issue()
+            with transaction.atomic():
+                response = emr_exception_handler(rejected.exception, {})
+            self.assertEqual(response.status_code, 400)
+            self.assertEqual(
+                response.data,
+                {"errors": [{"type": "validation_error", "msg": "Check the invoice charges and patient details"}]},
+            )
+            self.invoice.refresh_from_db()
+            self.assertEqual(self.invoice.status, "draft")
+            self.assertFalse(BillingEvent.objects.exists())
+
+    def test_cancellation_requires_the_original_billing_account(self):
+        self.issue()
+        self.invoice.account = baker.make(Account, facility=self.invoice.facility, patient=self.invoice.patient)
+        self.invoice.status = "cancelled"
+        with self.assertRaises(OdooError) as rejected, transaction.atomic():
+            self.invoice.save()
+        self.assertEqual(rejected.exception.detail, ["Use the original billing account to cancel this document"])
+        self.assertEqual(BillingEvent.objects.count(), 1)
+
     @mock.patch.object(OdooConnector, "call_api")
     def test_applied_charge_components_are_checked_before_rounding(self, call_api):
         charge = ChargeItem.objects.get(paid_invoice=self.invoice)
@@ -187,8 +215,11 @@ class InvoiceTests(PatientBillingCase):
         queued.save(update_fields=["outcome"])
         self.assertEqual(BillingEvent.objects.count(), 2)
         queued.method = "cash"
-        with self.assertRaisesMessage(OdooError, "reissue"):
+        with self.assertRaises(OdooError) as rejected:
             queued.save(update_fields=["method"])
+        self.assertEqual(
+            rejected.exception.detail, ["Cancel this payment and reissue it to change its financial details"]
+        )
         queued.refresh_from_db()
         self.assertEqual(queued.method, "ddpo")
 

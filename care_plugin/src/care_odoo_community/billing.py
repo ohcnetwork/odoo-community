@@ -1,11 +1,13 @@
 import logging
+from decimal import InvalidOperation
 from functools import partial
 
 from django.db import transaction
 from django.db.models import Exists, OuterRef
 from django.utils import timezone
+from pydantic import ValidationError
 
-from care_odoo_community.connector.connector import OdooConnector, OdooError
+from care_odoo_community.connector.connector import CareValidationError, OdooConnector, OdooError
 from care_odoo_community.models import BillingEvent
 from care_odoo_community.tasks import send_billing
 
@@ -22,7 +24,7 @@ ROUTES = {
 def queue_document(instance, operation, build_payload=None, *, dispatch=True):
     """The Django write and outbox entry share the request transaction."""
     if instance.facility_id != instance.account.facility_id:
-        raise OdooError("The billing account must belong to this facility")
+        raise CareValidationError("The billing account must belong to this facility")
     account = instance.account.external_id
     if not build_payload:
         prior = Operation.INVOICE if operation == Operation.CANCEL_INVOICE else Operation.PAYMENT
@@ -30,7 +32,7 @@ def queue_document(instance, operation, build_payload=None, *, dispatch=True):
         if not original:
             return False
         if original.account_id != account:
-            raise OdooError("The original Odoo document belongs to a different CARE account")
+            raise CareValidationError("Use the original billing account to cancel this document")
 
     def snapshot():
         # CARE can pass JSON strings for money and dates to Django. Read the persisted
@@ -38,7 +40,14 @@ def queue_document(instance, operation, build_payload=None, *, dispatch=True):
         if build_payload:
             related = ["patient"] if operation == Operation.INVOICE else ["account__patient", "target_invoice"]
             stored = type(instance).objects.select_related("account", "facility", *related).get(pk=instance.pk)
-            return build_payload(stored)
+            try:
+                return build_payload(stored)
+            except (ValidationError, InvalidOperation) as exc:
+                # CARE otherwise returns Pydantic's input values, including patient data.
+                logger.error("Invalid CARE %s data (%s)", operation, type(exc).__name__)
+                if operation == Operation.INVOICE:
+                    raise CareValidationError("Check the invoice charges and patient details") from None
+                raise CareValidationError("Check the payment and patient details") from None
         return {"x_care_id": str(instance.external_id), "reason": instance.status}
 
     event, created = BillingEvent.objects.get_or_create(
@@ -50,7 +59,7 @@ def queue_document(instance, operation, build_payload=None, *, dispatch=True):
         },
     )
     if event.account_id != account:
-        raise OdooError("Cancel the exported document and reissue it on the new account")
+        raise CareValidationError("Cancel this document and reissue it on the new account")
     if created and dispatch:
         transaction.on_commit(partial(send_billing.delay, str(account)), robust=True)
     return created

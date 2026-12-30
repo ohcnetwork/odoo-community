@@ -10,16 +10,34 @@ logger = logging.getLogger(__name__)
 
 
 class OdooError(ValidationError):
+    """Keep upstream diagnostics in Python. Only the public detail goes to CARE."""
+
+    public_detail = "Could not confirm this request. Check the current record before retrying."
+
     def __init__(self, message: str, *, http_status: int | None = None):
         self.http_status = http_status
-        super().__init__({"detail": message})
+        self.diagnostic = str(message)
+        super().__init__(self._response_detail())
+
+    def _response_detail(self):
+        return {"detail": self.public_detail}
 
     def __str__(self):
-        return str(self.detail["detail"])
+        return self.diagnostic
+
+
+class CareValidationError(OdooError):
+    """A local validation rule with a message written for CARE staff."""
+
+    def _response_detail(self):
+        # CARE's EMR handler renders a list as text and a dictionary as a nested object.
+        return self.diagnostic
 
 
 class OdooConnectionError(OdooError):
     """A transient failure. Only retry operations with a stable identity."""
+
+    public_detail = "The service is temporarily unavailable. Check the current record before retrying."
 
 
 class OdooConnector:

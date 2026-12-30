@@ -1,7 +1,7 @@
 {
   "name": "care_cash_management_fe",
   "version": "0.0.1",
-  "description": "Cash management frontend for the CARE integration with Odoo Community",
+  "description": "Manage cashier sessions and cash handovers in CARE",
   "scripts": {
     "start": "concurrently -n 'build,serve' -c 'green.bold,blue.bold' \"npm run build:watch\" \"npm run preview\"",
     "build:watch": "nodemon",

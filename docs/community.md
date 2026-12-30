@@ -136,7 +136,7 @@ Keep HSN/SAC and PAN in Odoo unless a trusted import explicitly supplies the typ
 ## Optional workflows
 
 - For cash, configure counters in Odoo using both CARE facility and location UUIDs. Link the cashier's existing Odoo account by CARE user UUID. Grant the CARE user payment write and relevant location permissions. Install the [cash frontend](../cash_screens/README.md). Drain pending payments before closing a counter.
-- For staffing, install `care_hr` and `care_hr_roster` before enabling CARE staff sync. Odoo administrators control invitations, credentials and group membership. An employee link never grants Odoo sign-in. The nightly task counts patients by department using CARE local time. The optional development, lifecycle and payroll modules have their own data and permissions and are outside the release bundle.
+- For staffing, install `care_hr` and `care_hr_roster` before enabling CARE staff sync. Odoo administrators control invitations, credentials and group membership. An employee link never grants Odoo sign-in. The nightly task counts patients by department using CARE local time. The optional development, lifecycle and payroll modules have their own data and permissions and are outside the release bundle. The Docker image includes them, so you can install them from Apps, and the bootstrap upgrades the ones already installed.
 - For billing, configure the [accounting mappings](../care_connector/README.rst), test a round trip and confirm currency and invoice totals. Issue a sample invoice, collect payment, retry it, and verify the Odoo ledger and cash counter. Test a separate refund and cancellation. Keep a daily exception review.
 
 ## Checks

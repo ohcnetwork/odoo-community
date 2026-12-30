@@ -10,6 +10,11 @@
 !care_theme
 !care_hr
 !care_hr_roster
+!care_hr_lifecycle
+!care_hr_development
+!care_payroll
+!payroll
+!payroll_account
 **/__pycache__
 **/tests
 **/.env*

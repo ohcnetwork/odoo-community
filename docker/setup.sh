@@ -24,7 +24,8 @@ if [[ "${ODOO_CASH_SESSIONS:-false}" == true ]]; then
 fi
 if [[ "${ODOO_HR:-false}" == true ]]; then modules+=,care_hr_roster; fi
 # -u refreshes an installed theme even if automatic installation is disabled.
-updates=care_connector,$modules,care_theme
+# The same goes for optional HR add-ons installed from Apps. Odoo skips the ones that aren't installed.
+updates=care_connector,$modules,care_theme,care_hr,care_hr_roster,care_hr_lifecycle,care_hr_development,payroll,payroll_account,care_payroll
 if [[ "$ODOO_THEME" == true ]]; then modules+=,care_theme; fi
 
 run() { /entrypoint.sh odoo "$@"; }

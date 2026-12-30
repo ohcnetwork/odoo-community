@@ -1,284 +1,199 @@
-from datetime import datetime
-from odoo import http, fields
-from ..memo_labels import care_reference_label, format_care_reference_memo
+from decimal import Decimal
+
+from ..authentication.authenticate_user import CareError
+from .common import (
+    by_care_id,
+    check_billing_context,
+    document_identity,
+    document_link_values,
+    enrich_document,
+)
 from .res_partner import PartnerUtility
-from .payment_method_line import PaymentMethodLineUtility
 
 
 class InvoicePaymentUtility:
-
     @classmethod
-    def get_or_create_invoice_payment(cls, user_env, request_data):
-        try:
-            x_care_id = request_data.x_care_id
-            journal_x_care_id = request_data.journal_x_care_id
-            amount = request_data.amount
-            journal_input = request_data.journal_input.value
-            payment_date = request_data.payment_date
-            partner_data = request_data.partner_data
-            payment_mode = request_data.payment_mode
-            customer_type = request_data.customer_type
-            counter_data = request_data.counter_data
-            bank_reference = request_data.bank_reference
-            payment_method_line_id = request_data.payment_method_line_id
-            account_move_model = user_env["account.move"]
-            account_journal_model = user_env['account.journal']
-            account_payment_model = user_env['account.payment']
-            a_p_r_transient_model = user_env['account.payment.register']
-
-            bill_counter = cls.get_or_create_bill_counter(user_env, counter_data)
-            existing_payment = account_payment_model.search([('x_care_id', '=', x_care_id)], limit=1)
-            if existing_payment:
-                raise ValueError(f"'{x_care_id}' already paid")
-
-            # Codes that are resolved at the journal level via x_care_journal_code.
-            # 'card' and 'debit' are NOT journal-level codes; they resolve via
-            # x_care_payment_code on payment method lines instead.
-            JOURNAL_LEVEL_CODES = ('cash', 'bank', 'credit')
-
-            account_journal = None
-            if journal_input.lower() in JOURNAL_LEVEL_CODES:
-                account_journal = account_journal_model.sudo().search([
-                    ('x_care_journal_code', '=', journal_input.lower())
-                ], limit=1)
-
-            # If no journal found, check if this maps to a payment method line
-            # (e.g. 'card' and 'debit' are configured as payment method lines on a bank journal)
-            payment_method_line = None
-            if not account_journal:
-                pml, journal_from_pml = PaymentMethodLineUtility.get_payment_method_line_by_care_code(
-                    user_env, journal_input.lower()
-                )
-                if pml and journal_from_pml:
-                    # Card/debit payment method lines are inbound-only; reject outbound flows
-                    if payment_mode.value == 'send':
-                        raise ValueError(
-                            f"Care Connector code '{journal_input}' cannot be used with "
-                            f"payment_mode='send'. Configure and use an appropriate outbound "
-                            f"journal instead."
-                        )
-                    account_journal = journal_from_pml
-                    payment_method_line = pml
-
-            if not account_journal:
-                raise ValueError(
-                    f"No journal or payment method configured for Care Connector code '{journal_input}'. "
-                    f"Please set the 'Care Connector Code' on the appropriate journal "
-                    f"or the 'Care Payment Code' on a payment method line."
-                )
-
-            # Validate payment_method_line_id for credit payments
-            if journal_input.lower() == 'credit':
-                if not payment_method_line_id:
-                    raise ValueError(
-                        "payment_method_line_id is required for credit (Care of Account) payments. "
-                        "Use GET /api/payment/method/lines to fetch available payment methods."
-                    )
-                # Validate that the payment method line belongs to this journal
-                payment_method_line = PaymentMethodLineUtility.validate_payment_method_line_for_journal(
-                    user_env, payment_method_line_id, account_journal.id
-                )
-
-            # Find cash session if this is a cash payment
-            cash_session = None
-            if account_journal.type == 'cash':
-                cash_session = cls._find_open_cash_session(
-                    user_env,
-                    counter_data.cashier_id,
-                    counter_data.x_care_id
-                )
-                if not cash_session:
-                    raise ValueError(
-                        f"No open cash session for user {counter_data.cashier_id} "
-                        f"at counter {counter_data.x_care_id}. Please open a session first."
-                    )
-
-            # Check if this journal requires partner-level payment method validation
-            icp = user_env['ir.config_parameter'].sudo()
-            restricted_journal_id = icp.get_int(
-                'care_connector.care_credit_journal_id', default=False
+    def _route_payment(cls, env, code, direction):
+        domain = [
+            ("journal_id.company_id", "=", env.company.id),
+            ("journal_id.active", "=", True),
+            ("payment_type", "=", direction),
+        ]
+        if code in {"cash", "bank"}:
+            domain.extend(
+                [
+                    ("journal_id.x_care_journal_code", "=", code),
+                    ("journal_id.type", "=", code),
+                    ("x_care_payment_code", "=", False),
+                    ("payment_method_id.code", "=", "manual"),
+                ]
             )
-            requires_pml_validation = (
-                restricted_journal_id and int(restricted_journal_id) == account_journal.id
+        else:
+            domain.extend(
+                [
+                    ("journal_id.type", "=", "bank"),
+                    ("x_care_payment_code", "=", code),
+                ]
             )
-            effective_date = fields.Date.today()
+        methods = env["account.payment.method.line"].search(domain, limit=2)
+        if len(methods) != 1:
+            raise CareError("Configure exactly one payment method for this CARE code and direction")
+        journal = methods.journal_id
+        if journal.currency_id and journal.currency_id != env.company.currency_id:
+            raise CareError("The payment journal must use the company currency")
+        return methods
 
-            existing_invoice = None
-            if journal_x_care_id:
-                existing_invoice = account_move_model.search([('x_care_id', '=', journal_x_care_id)], limit=1)
+    @classmethod
+    def _counter_values(cls, env, data, journal):
+        sessions = journal.type == "cash" and "cash.session" in env
+        if not data:
+            if sessions:
+                raise CareError("Choose a billing counter for this cash payment")
+            return {}
+        counter = by_care_id(env, "bill.counter", data.x_care_id)
+        if counter and counter.x_care_facility_id != data.facility_external_id:
+            raise CareError("The counter does not belong to this facility")
+        cashier = env["res.users"].search(
+            [
+                ("x_care_id", "=", data.cashier_id),
+                ("company_ids", "in", [env.company.id]),
+            ],
+            limit=1,
+        )
+        values = {"location": counter.id, "cashier": cashier.id}
+        if sessions:
+            if not counter or not data.facility_external_id:
+                raise CareError("Configure this facility's billing counter in Odoo first")
+            session = env["cash.session"].search(
+                [
+                    ("company_id", "=", env.company.id),
+                    ("counter_id", "=", counter.id),
+                    ("status", "=", "open"),
+                    ("external_user_id", "=", data.cashier_id),
+                ],
+                limit=2,
+            )
+            if len(session) != 1:
+                raise CareError("Open a cash session at the billing counter first")
+            values["cash_session_id"] = session.id
+        return values
 
-            if existing_invoice:
-                if existing_invoice.state != 'posted':
-                    raise ValueError(f"Invoice {existing_invoice.name} is not posted")
-                if existing_invoice.payment_state == 'paid':
-                    raise ValueError(f"Invoice {existing_invoice.name} is already marked as paid. No further payment can be processed")
-
-                # Validate payment method is allowed for the invoice's partner
-                if requires_pml_validation:
-                    invoice_partner = existing_invoice.partner_id
-                    PaymentMethodLineUtility.validate_partner_allowed_payment_method(
-                        invoice_partner, payment_method_line, effective_date
-                    )
-
-                ctx = {
-                    'active_model': 'account.move',
-                    'active_ids': [existing_invoice.id],
-                    'active_id': existing_invoice.id,
+    @classmethod
+    def get_or_create_invoice_payment(cls, env, data):
+        currency = env.company.currency_id
+        amount = float(data.amount)
+        # CARE records up to six decimals. Rounding each tender independently can
+        # make two valid-looking payment lines settle a different combined amount.
+        if (
+            data.amount % Decimal(str(currency.rounding))
+            or Decimal(str(currency.round(amount))) != data.amount
+        ):
+            raise CareError("Payment must be an exact multiple of the company currency's rounding unit")
+        payment, fingerprint = document_identity(env, "account.payment", data)
+        links = document_link_values(data)
+        if (
+            data.facility_id
+            and data.counter_data
+            and str(data.facility_id) != data.counter_data.facility_external_id
+        ):
+            raise CareError("The payment counter belongs to a different facility")
+        if payment:
+            if payment.state not in {"paid", "reconciled"}:
+                raise CareError("The linked payment is no longer active")
+            enrich_document(payment, data.partner_data.x_care_id, links)
+            return payment
+        if data.partner_data.partner_type != "person":
+            raise CareError("A patient is required for a CARE payment")
+        direction = "outbound" if data.payment_mode == "send" else "inbound"
+        method = cls._route_payment(env, data.journal_input, direction)
+        journal = method.journal_id
+        metadata = {
+            "x_care_id": data.x_care_id,
+            "care_payload_hash": fingerprint,
+            **links,
+            "bank_reference": data.bank_reference,
+            **cls._counter_values(env, data.counter_data, journal),
+        }
+        values = {
+            "amount": amount,
+            "journal_id": journal.id,
+            "payment_method_line_id": method.id,
+        }
+        if data.journal_x_care_id:
+            invoice = by_care_id(env, "account.move", data.journal_x_care_id)
+            expected_type = "out_invoice" if direction == "inbound" else "out_refund"
+            if (
+                not invoice
+                or invoice.state != "posted"
+                or not invoice.care_payload_hash
+                or invoice.move_type != expected_type
+                or invoice.currency_id != currency
+                or invoice.partner_id.x_care_id != data.partner_data.x_care_id
+            ):
+                raise CareError("No matching posted invoice for this patient and payment direction")
+            check_billing_context(invoice, links)
+            if not invoice.try_lock_for_update():
+                raise CareError("Another transaction is changing this invoice. Retry later.")
+            # Odoo can register manual payments without creating a journal entry.
+            # Those receipts have not yet reduced amount_residual.
+            unposted = invoice.matched_payment_ids.filtered(
+                lambda p: not p.move_id and p.state in {"paid", "reconciled"}
+            )
+            if any(p.currency_id != currency or len(p.invoice_ids) != 1 for p in unposted):
+                raise CareError("Resolve unapplied payments in Odoo before collecting against this invoice")
+            balance = invoice.amount_residual - sum(unposted.mapped("amount"))
+            if currency.compare_amounts(amount, balance) > 0:
+                raise CareError("Payment exceeds this invoice's outstanding balance")
+            wizard = (
+                env["account.payment.register"]
+                .with_context(
+                    active_model="account.move",
+                    active_ids=invoice.ids,
+                    active_id=invoice.id,
+                )
+                .create({**values, "payment_date": data.payment_date})
+            )
+            payment = wizard._create_payments()
+            if (
+                len(payment) != 1
+                or payment.payment_type != direction
+                or payment.payment_method_line_id != method
+                or payment.currency_id != currency
+                or currency.compare_amounts(payment.amount, amount)
+            ):
+                raise CareError("Odoo could not register this payment exactly")
+            payment.write(metadata)
+        else:
+            # A genuine advance has no target invoice. Never fall back to this on a failed lookup.
+            partner = PartnerUtility.get_or_create_partner(env, data.partner_data)
+            payment = env["account.payment"].create(
+                {
+                    **metadata,
+                    **values,
+                    "company_id": env.company.id,
+                    "partner_id": partner.id,
+                    "partner_type": "customer",
+                    "payment_type": direction,
+                    "date": data.payment_date,
                 }
-
-                payment_register_vals = {
-                    'amount': amount,
-                    'journal_id': account_journal.id,
-                    'payment_date': payment_date or fields.Date.today(),
-                    'bank_reference': bank_reference
-                }
-                # Add payment_method_line_id when resolved (credit or payment-code-based)
-                if payment_method_line:
-                    payment_register_vals['payment_method_line_id'] = payment_method_line.id
-
-                pay_ctx = dict(ctx)
-                pay_ctx['care_journal_input'] = journal_input.lower()
-                account_payment = a_p_r_transient_model.with_context(pay_ctx).create(
-                    payment_register_vals
-                )._create_payments()
-                if not account_payment:
-                    raise ValueError(f"Payment creation failed")
-                account_payment.x_care_id = x_care_id
-                account_payment.location = bill_counter.get('bill_counter_id')
-                account_payment.cashier = bill_counter.get('user_id')
-                if cash_session:
-                    account_payment.cash_session_id = cash_session.id
-
-                return account_payment
-
-            else:
-                partner = PartnerUtility.get_or_create_partner(user_env, partner_data)
-
-                if isinstance(partner, dict) and partner.get("error"):
-                    raise ValueError(f"Partner creation failed: {partner.get('error')}")
-
-                if not partner:
-                    raise ValueError(f"Create or retrieve partner is failed ")
-
-                # Validate payment method is allowed for this partner
-                if requires_pml_validation:
-                    PaymentMethodLineUtility.validate_partner_allowed_payment_method(
-                        partner, payment_method_line, effective_date
-                    )
-
-                payment_type = 'outbound' if payment_mode.value == "send" else 'inbound'
-
-                partner_type_str = 'supplier' if customer_type.value == 'vendor' else 'customer'
-                try:
-                    payment_vals = {
-                        'x_care_id': x_care_id,
-                        'payment_type': payment_type,
-                        'partner_type': partner_type_str,
-                        'partner_id': partner.id,
-                        'amount': amount,
-                        'journal_id': account_journal.id,
-                        'date': payment_date or fields.Date.today(),
-                        'location': bill_counter.get('bill_counter_id'),
-                        'cashier': bill_counter.get('user_id'),
-                        'bank_reference': bank_reference
-                    }
-                    if bank_reference:
-                        label = care_reference_label(
-                            journal_input=journal_input.lower(),
-                            journal=account_journal,
-                            payment_method_line=payment_method_line,
-                        )
-                        payment_vals['memo'] = format_care_reference_memo(label, bank_reference)
-                    # Add payment_method_line_id when resolved (credit or payment-code-based)
-                    if payment_method_line:
-                        payment_vals['payment_method_line_id'] = payment_method_line.id
-                    if cash_session:
-                        payment_vals['cash_session_id'] = cash_session.id
-                except Exception as e:
-                    raise ValueError(str(e))
-                account_payment = account_payment_model.create(payment_vals)
-                if not account_payment:
-                    raise ValueError(f"Payment creation failed")
-                account_payment.action_post()
-                return account_payment
-
-        except Exception as e:
-            raise ValueError(str(e))
+            )
+            payment.action_post()
+        if payment.state not in {"paid", "reconciled"}:
+            raise CareError("Odoo could not confirm this payment")
+        return payment
 
     @classmethod
-    def _find_open_cash_session(cls, user_env, external_user_id, counter_x_care_id):
-        """Find an open cash session for the given user and counter."""
-        cash_session_model = user_env['cash.session']
-        bill_counter_model = user_env['bill.counter']
-
-        # Find the counter
-        counter = bill_counter_model.search([
-            ('x_care_id', '=', counter_x_care_id)
-        ], limit=1)
-
-        if not counter:
-            return None
-
-        # Find open session
-        return cash_session_model.search([
-            ('external_user_id', '=', external_user_id),
-            ('counter_id', '=', counter.id),
-            ('status', '=', 'open')
-        ], limit=1)
-
-    @classmethod
-    def _cancel_invoice_payment(cls, user_env, request_data):
-        try:
-            x_care_id = request_data.x_care_id
-            reason = request_data.reason
-            account_payment_model = user_env['account.payment']
-
-            existing_payment = account_payment_model.search([('x_care_id', '=', x_care_id)], limit=1)
-
-            if not existing_payment:
-                raise ValueError(f"No payment found with x_care_id: {x_care_id}")
-
-            if existing_payment.state == 'canceled':
-                raise ValueError(f"{x_care_id} payment already cancelled")
-
-            # Use Odoo's native cancellation method
-            # This properly handles reconciliation and state changes
-            existing_payment.action_cancel()
-
-            return existing_payment
-
-        except Exception as e:
-            raise ValueError(str(e))
-
-    @classmethod
-    def get_or_create_bill_counter(cls, user_env, counter_data):
-        try:
-            x_care_id = counter_data.x_care_id
-            cashier_x_care_id = counter_data.cashier_id
-            counter_name = counter_data.counter_name
-            bill_counter_model = user_env['bill.counter']
-            res_users_model = user_env['res.users']
-
-            res_user = res_users_model.search([('partner_id.x_care_id', '=', cashier_x_care_id)], limit=1)
-            bill_counter = bill_counter_model.search([('x_care_id', '=', x_care_id)], limit=1)
-
-            if not bill_counter:
-                bill_counter = bill_counter_model.create({
-                    'x_care_id': x_care_id,
-                    'name': [(6, 0, [res_user.id])] if res_user else [],
-                    'bill_counter': counter_name,
-                })
-            else:
-                bill_counter.bill_counter = counter_name
-
-            if res_user and res_user.id not in bill_counter.name.ids:
-                bill_counter.sudo().write({
-                    'name': [(4, res_user.id)]
-                })
-            return {
-                'bill_counter_id': bill_counter.id if bill_counter else False,
-                'user_id': res_user.id if res_user else False
-            }
-
-        except Exception as e:
-            raise ValueError(str(e))
+    def cancel(cls, env, data):
+        payment = by_care_id(env, "account.payment", data.x_care_id)
+        if not payment or payment.partner_type != "customer" or not payment.care_payload_hash:
+            raise CareError("No imported CARE payment found")
+        if payment.state == "canceled":
+            return payment
+        if not payment.try_lock_for_update():
+            raise CareError("Another transaction is changing this payment. Retry later.")
+        if payment.state == "reconciled" or payment.is_reconciled:
+            raise CareError("Resolve the reconciled payment in Odoo first")
+        if "cash_session_id" in payment._fields and payment.cash_session_id:
+            payment.cash_session_id._lock_for_balance_change()
+        payment.action_cancel()
+        return payment

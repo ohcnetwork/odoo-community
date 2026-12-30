@@ -55,8 +55,8 @@ class HrEmployee(models.Model):
     @api.model
     def _care_upsert(self, data):
         """Create or update the employee of a Care user."""
-        user = self.env["res.users"].with_context(active_test=False).search([("x_care_id", "=", data.x_care_id)], limit=1)
-        employee = self.with_context(active_test=False).search([("x_care_id", "=", data.x_care_id)], limit=1)
+        user = self.env["res.users"].with_context(active_test=False).search([("company_id", "=", self.env.company.id), ("x_care_id", "=", data.x_care_id)], limit=1)
+        employee = self.with_context(active_test=False).search([("company_id", "=", self.env.company.id), ("x_care_id", "=", data.x_care_id)], limit=1)
         if not employee and user:
             # HR may have added this person in Odoo already
             employee = self.with_context(active_test=False).search([("user_id", "=", user.id), ("x_care_id", "=", False), ("company_id", "=", self.env.company.id)], limit=1)
@@ -94,7 +94,7 @@ class HrEmployee(models.Model):
     def _care_department(self, data):
         """ID of the Odoo department for a Care department, after its parent."""
         Department = self.env["hr.department"]
-        department = Department.search([("x_care_id", "=", data.x_care_id)], limit=1)
+        department = Department.search([("company_id", "=", self.env.company.id), ("x_care_id", "=", data.x_care_id)], limit=1)
         vals = {"name": data.name, "parent_id": self._care_department(data.parent) if data.parent else False}
         if not department:
             department = Department.create({**vals, "x_care_id": data.x_care_id})
@@ -121,22 +121,6 @@ class HrEmployee(models.Model):
             "job_title": self.job_title or None,
             "manager": self.parent_id.name or None,
         }
-
-    def action_care_give_access(self):
-        """Community has no per-user fee, so staff can sign in to Odoo for their roster, leave and payslips."""
-        for employee in self:
-            user = employee.user_id.sudo()
-            if not user:
-                raise UserError(_("%s isn't linked to a Care user yet.", employee.name))
-            if not user.email:
-                raise UserError(_("Add an email address for %s first: the invitation goes there.", employee.name))
-            if user.share:
-                user.group_ids = [(6, 0, self.env.ref("base.group_user").ids)]
-            # Asking for leave is a right of its own. Odoo gives it to new users only, not to the ones Care made
-            if leave := self.env.ref("hr_holidays.group_hr_holidays_employee", raise_if_not_found=False):
-                user.group_ids = [(4, leave.id)]
-            user.action_reset_password()
-
 
 class HrEmployeePublic(models.Model):
     _inherit = "hr.employee.public"

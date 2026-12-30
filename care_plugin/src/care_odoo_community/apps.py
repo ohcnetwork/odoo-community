@@ -16,5 +16,7 @@ class OdooCommunityConfig(AppConfig):
                 "each would send every bill and payment to Odoo."
             )
 
-        import care_odoo_community.extensions  # noqa
+        import care_odoo_community.catalog  # noqa: F401
+        import care_odoo_community.inventory.knowledge  # noqa: F401
+        import care_odoo_community.inventory.signals  # noqa: F401
         import care_odoo_community.signals  # noqa

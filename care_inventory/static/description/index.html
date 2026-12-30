@@ -1,0 +1,37 @@
+<section class="oe_container">
+  <div class="oe_row oe_spaced">
+    <div class="oe_span12">
+      <h2 class="oe_slogan">CARE Pharmacy Inventory</h2>
+      <h3 class="oe_slogan">From an Odoo receipt to a CARE dispense</h3>
+      <p>Define medicines in CARE. Buy them in packs in Odoo. Receive a lot with its expiry and see the available loose units in CARE. Dispatch in CARE immediately reserves the exact lot in Odoo. Track the reservation in Store transfers until the receiving store accepts it or the sender cancels it.</p>
+      <img class="img-fluid border rounded" src="lot.png" alt="Odoo dressing pack lot linked to a CARE product and a dispensing location"/>
+      <p class="text-muted text-center">Shown with the optional CARE Theme. In this demo, lot LIVE-001 supplies one CARE product at one dispensing location.</p>
+    </div>
+  </div>
+  <div class="oe_row oe_spaced">
+    <div class="oe_span4"><h3>01 &nbsp; Receive</h3><p>Choose the CARE store under Deliver To. Validate the purchase receipt in Odoo. The next sync creates the batch in CARE automatically.</p></div>
+    <div class="oe_span4"><h3>02 &nbsp; Dispense</h3><p>CARE reserves the exact batch and quantity in Odoo before accepting a patient issue. Handover completes that move. Cancelling a preparation releases the stock.</p></div>
+    <div class="oe_span4"><h3>03 &nbsp; Reconcile</h3><p>Follow issues, patient returns and reversals in Dispensing history. Open the matching CARE dispense or return from its Odoo stock move. Retry a movement safely using the same event identifier.</p></div>
+  </div>
+  <div class="oe_row oe_spaced">
+    <div class="oe_span12">
+      <h3>Example for one lot</h3>
+      <table class="table table-striped">
+        <thead><tr><th>Action</th><th>On shelf</th><th>Reserved</th><th>Available in CARE after sync</th></tr></thead>
+        <tbody>
+          <tr><td>Receive one strip of 10</td><td>10</td><td>0</td><td>10</td></tr>
+          <tr><td>Dispatch 3 units from CARE</td><td>10</td><td>3</td><td>7</td></tr>
+          <tr><td>Dispense 2 units in CARE</td><td>8</td><td>3</td><td>5</td></tr>
+          <tr><td>Return 1 usable unit</td><td>9</td><td>3</td><td>6</td></tr>
+        </tbody>
+      </table>
+      <h3>Trace a return</h3>
+      <p>Check the lot, quantity and direction of the stock movement. Open the return order or the original dispense in CARE with your own staff permissions.</p>
+      <img class="img-fluid border rounded" src="return.png" alt="Four packs returned to stock with links to both CARE orders"/>
+      <h3>Deployment requirements</h3>
+      <p>Requires CARE Connector, Purchase, Inventory and Expiration Dates on Odoo Community 20. Use a self-hosted server with the Python packages packaging and Pydantic 2.7 or later in the 2.x series. The companion CARE plugin requires Celery and a scheduler. Configure HTTPS and a dedicated Odoo service account.</p>
+      <p>Use active Product Knowledge with a coded dispensing unit. Inventory sync automatically connects eligible empty stores. Enter the lot and expiry in Odoo. One inventory unit equals one CARE dispensing unit. Serial numbers, sealed packages and consigned stock are excluded.</p>
+      <p>Dispatch requires a live Odoo connection. Receipt, release and patient movements run through the CARE queue. Monitor failed events and reconcile unconfirmed balances. Stock requests include Product Knowledge names and units, store names and facility, batch, order and event identifiers. They omit patient demographics.</p>
+    </div>
+  </div>
+</section>

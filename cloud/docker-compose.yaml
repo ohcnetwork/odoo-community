@@ -7,6 +7,8 @@ services:
     command:
       - odoo
       - --database=${ODOO_DB:-odoo}
+      # Trusts the address and HTTPS that Caddy passes on
+      - --proxy-mode
       - --workers=${ODOO_WORKERS:-2}
       - --max-cron-threads=1
       - --gevent-port=8072

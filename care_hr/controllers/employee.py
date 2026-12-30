@@ -40,6 +40,8 @@ def care_api(handler):
     def wrapper(self, *args, **kwargs):
         try:
             env = UserAuthentication.get_authenticated_user(request.httprequest.headers.get("Authorization"))
+        except AccessError:
+            return request.make_json_response({"success": False, "message": "CARE integration access required"}, status=403)
         except ValueError as error:
             return request.make_json_response({"success": False, "message": str(error)}, status=401)
         try:
@@ -53,28 +55,28 @@ def care_api(handler):
         except AccessError:
             message = "The Odoo user Care signs in with isn't allowed to do this"
             return request.make_json_response({"success": False, "message": message}, status=403)
-        except (ValidationError, UserError, ValueError) as error:
-            return request.make_json_response({"success": False, "message": str(error)}, status=400)
+        except (ValidationError, UserError, ValueError, TypeError):
+            return request.make_json_response({"success": False, "message": "Invalid staff request"}, status=400)
 
     return wrapper
 
 
 def find_employee(env, x_care_id):
-    employee = env["hr.employee"].search([("x_care_id", "=", x_care_id)], limit=1) if x_care_id else None
+    employee = env["hr.employee"].search([("company_id", "=", env.company.id), ("x_care_id", "=", x_care_id)], limit=1) if x_care_id else None
     if not employee:
         raise LookupError("This Care user has no employee record in Odoo")
     return employee
 
 
 class CareEmployeeController(http.Controller):
-    @http.route("/api/care/hr/employee", type="http", auth="public", methods=["POST"], csrf=False)
+    @http.route("/api/care/hr/employee", type="http", auth="public", methods=["POST"], csrf=False, save_session=False)
     @care_api
     def upsert(self, env, **kwargs):
         data = EmployeeData(**json.loads(request.httprequest.data))
         employee = env["hr.employee"].sudo()._care_upsert(data)  # may touch the contact and user, which HR can't
         return {"employee": {"id": employee.id, "staff_number": employee.staff_number} if employee else None}
 
-    @http.route("/api/care/hr/self-service", type="http", auth="public", methods=["GET"], csrf=False)
+    @http.route("/api/care/hr/self-service", type="http", auth="public", methods=["GET"], csrf=False, save_session=False)
     @care_api
     def self_service(self, env, x_care_id=None, **kwargs):
         return {"employee": find_employee(env, x_care_id)._care_self_service()}

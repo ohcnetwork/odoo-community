@@ -1,3 +1,9 @@
-from . import account_move, account_move_payment, product_product, res_partner
-from . import res_user, product_category, bill_counter, discounts
-from . import cash_session, insurance_company, payment_method_line, invoice_resync
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, StringConstraints
+
+Identifier = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+
+
+class CareRequest(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False, str_strip_whitespace=True, extra="forbid")

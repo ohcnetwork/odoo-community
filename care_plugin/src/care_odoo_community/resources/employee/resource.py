@@ -3,7 +3,7 @@ from care.users.models import User
 
 from care_odoo_community.connector.connector import OdooConnector
 from care_odoo_community.resources.employee.spec import DepartmentData, EmployeeData
-from care_odoo_community.resources.res_user.resource import OdooUserResource
+from care_odoo_community.resources.utils import format_name
 
 
 class OdooEmployeeResource:
@@ -36,7 +36,7 @@ class OdooEmployeeResource:
         roles = list(dict.fromkeys(membership.role.name for membership in memberships))
         return EmployeeData(
             x_care_id=str(user.external_id),
-            name=OdooUserResource().get_full_name(user),
+            name=format_name(user),
             email=user.email or None,
             phone=user.phone_number or None,
             gender=user.gender or None,
@@ -61,5 +61,5 @@ class OdooEmployeeResource:
         return self._send(EmployeeData(x_care_id=user_external_id, name=name, retired=True))
 
     def _send(self, data: EmployeeData) -> int | None:
-        response = OdooConnector.call_api("api/care/hr/employee", data.model_dump(mode="json"), log_response=False)
+        response = OdooConnector.call_api("api/care/hr/employee", data.model_dump(mode="json"))
         return (response.get("employee") or {}).get("id")

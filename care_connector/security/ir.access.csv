@@ -1,3 +1,4 @@
 id,name,model_id,group_id/id,operation,domain
-access_bill_counter,bill.counter,bill.counter,base.group_user,crud,
-access_partner_payment_method_rule,partner.payment.method.rule,partner.payment.method.rule,base.group_user,crud,
+access_bill_counter,CARE billing counters,bill.counter,account.group_account_invoice,r,
+access_bill_counter_manager,Manage CARE billing counters,bill.counter,account.group_account_manager,crud,
+bill_counter_company_rule,CARE counter companies,bill.counter,,crud,"[('company_id', 'in', company_ids)]"

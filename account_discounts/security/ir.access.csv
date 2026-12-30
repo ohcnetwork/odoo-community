@@ -1,3 +1,6 @@
 id,name,model_id,group_id/id,operation,domain
-access_account_discount_group_user,account.discount.group.user,account.discount.group,account.group_account_user,r,
+access_account_discount_group_user,account.discount.group.user,account.discount.group,account.group_account_invoice,r,
+access_account_discount_group_readonly,account.discount.group.readonly,account.discount.group,account.group_account_readonly,r,
 access_account_discount_group_manager,account.discount.group.manager,account.discount.group,account.group_account_manager,crud,
+access_account_discount_group_care,account.discount.group.integration,account.discount.group,care_connector.group_care_integration,cru,
+discount_group_company_rule,Discount group companies,account.discount.group,,crud,"[('company_id', 'in', company_ids)]"

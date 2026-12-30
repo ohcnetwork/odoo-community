@@ -39,7 +39,7 @@ export class Home extends Component {
     }
 
     iconStyle(app) {
-        return `--care-icon: url("/care_theme/static/src/home/icons/${app.icon}.svg")`;
+        return `--care-icon: url("/care_theme/static/src/home/icons/${app.icon || "blocks"}.svg")`;
     }
 
     href(menu) {

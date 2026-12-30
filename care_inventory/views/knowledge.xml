@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="product_knowledge_form" model="ir.ui.view">
+        <field name="name">product.template.care.knowledge</field>
+        <field name="model">product.template</field>
+        <field name="inherit_id" ref="product_expiry.view_product_form_expiry"/>
+        <field name="arch" type="xml">
+            <page name="general_information" position="after">
+                <page name="care_product_knowledge" string="CARE" invisible="not care_knowledge_uuid">
+                    <group>
+                        <group string="Product Knowledge">
+                            <field name="care_knowledge_url" widget="url" text="Open in CARE" invisible="not care_knowledge_url"/>
+                            <field name="care_knowledge_active"/>
+                            <field name="care_alternate_identifier" invisible="not care_alternate_identifier"/>
+                            <field name="care_clinical_code" invisible="not care_clinical_code"/>
+                            <field name="care_code_system" invisible="not care_code_system"/>
+                            <field name="care_product_type" string="Product type"/>
+                            <field name="care_knowledge_uuid" string="Product Knowledge ID"/>
+                            <field name="care_facility_uuid" string="Facility ID" invisible="not care_facility_uuid"/>
+                            <field name="care_knowledge_revision" string="Revision"/>
+                        </group>
+                        <group string="Dispensing">
+                            <field name="care_unit_display" string="One stock unit"/>
+                            <field name="care_unit_code" string="Unit code"/>
+                            <field name="care_unit_system" string="Unit system"/>
+                        </group>
+                    </group>
+                    <p>Count stock in individual dispensing units. Configure purchase packs in Odoo and enter the expiry printed on each batch at receipt.</p>
+                </page>
+            </page>
+            <field name="name" position="attributes">
+                <attribute name="readonly" add="care_knowledge_uuid" separator=" or "/>
+            </field>
+            <field name="type" position="attributes">
+                <attribute name="readonly" add="care_knowledge_uuid" separator=" or "/>
+            </field>
+            <field name="store_by" position="attributes">
+                <attribute name="readonly" add="care_knowledge_uuid" separator=" or "/>
+            </field>
+            <field name="use_expiration_date" position="attributes">
+                <attribute name="readonly" add="care_knowledge_uuid" separator=" or "/>
+            </field>
+            <xpath expr="//div[@name='list_price_per_uom_id']/field[@name='uom_id']" position="attributes">
+                <attribute name="readonly" add="care_knowledge_uuid" separator=" or "/>
+            </xpath>
+            <xpath expr="//div[@name='standard_price_uom']/field[@name='uom_id']" position="attributes">
+                <attribute name="readonly" add="care_knowledge_uuid" separator=" or "/>
+            </xpath>
+            <xpath expr="//group[@name='group_standard_price']/field[@name='company_id']" position="attributes">
+                <attribute name="readonly" add="care_knowledge_uuid" separator=" or "/>
+            </xpath>
+        </field>
+    </record>
+    <record id="product_knowledge_variants" model="ir.ui.view">
+        <field name="name">product.template.care.knowledge.variants</field>
+        <field name="model">product.template</field>
+        <field name="inherit_id" ref="product.product_template_only_form_view"/>
+        <field name="arch" type="xml">
+            <page name="variants" position="attributes">
+                <attribute name="invisible" add="care_knowledge_uuid" separator=" or "/>
+            </page>
+        </field>
+    </record>
+    <record id="product_knowledge_list" model="ir.ui.view">
+        <field name="name">product.template.care.knowledge.list</field>
+        <field name="model">product.template</field>
+        <field name="arch" type="xml">
+            <list create="0" delete="0" decoration-muted="not care_knowledge_active">
+                <field name="name"/>
+                <field name="care_product_type" string="Type"/>
+                <field name="care_unit_display" string="One stock unit"/>
+                <field name="care_clinical_code" optional="show"/>
+                <field name="care_alternate_identifier" optional="hide"/>
+                <field name="care_unit_code" string="Unit code"/>
+                <field name="care_knowledge_active"/>
+                <field name="care_knowledge_url" widget="url" text="Open in CARE" invisible="not care_knowledge_url"/>
+                <field name="care_facility_uuid" optional="hide"/>
+                <field name="care_knowledge_uuid" optional="hide"/>
+            </list>
+        </field>
+    </record>
+    <record id="action_knowledge" model="ir.actions.act_window">
+        <field name="name">Product Knowledge</field>
+        <field name="res_model">product.template</field>
+        <field name="view_mode">list,form</field>
+        <field name="view_id" ref="product_knowledge_list"/>
+        <field name="domain">[('care_knowledge_uuid', '!=', False)]</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Define products and their dispensing units in CARE</p>
+            <p>Active definitions with a coded base unit will appear here after inventory sync.</p>
+        </field>
+    </record>
+    <menuitem id="care_knowledge" parent="care_menu" action="action_knowledge" sequence="15"/>
+</odoo>

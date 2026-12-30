@@ -2,7 +2,6 @@ import { useQuery } from "@tanstack/react-query";
 import { History } from "lucide-react";
 import { useState } from "react";
 
-import { isPositive, isZero } from "@/lib/decimal";
 import { query } from "@/lib/request";
 import { formatDateTime } from "@/lib/utils";
 
@@ -47,11 +46,6 @@ export default function SessionHistorySheet({
   });
 
   const sessions = sessionsResponse?.sessions ?? [];
-
-  const getDifferenceColor = (difference: string | null) => {
-    if (difference == null || isZero(difference)) return "text-gray-900";
-    return isPositive(difference) ? "text-green-600" : "text-red-600";
-  };
 
   return (
     <Sheet open={open} onOpenChange={setOpen}>
@@ -105,38 +99,26 @@ export default function SessionHistorySheet({
                   <div className="rounded bg-gray-50 p-2">
                     <p className="text-gray-500">{t("opening_balance")}</p>
                     <p className="font-medium">
-                      <MonetaryDisplay amount={session.opening_balance} />
+                      <MonetaryDisplay
+                        currency={session.currency}
+                        amount={session.opening_balance}
+                      />
                     </p>
                   </div>
                   <div className="rounded bg-gray-50 p-2">
                     <p className="text-gray-500">{t("expected_amount")}</p>
                     <p className="font-medium">
-                      <MonetaryDisplay amount={session.expected_amount} />
+                      <MonetaryDisplay
+                        currency={session.currency}
+                        amount={session.expected_amount}
+                      />
                     </p>
                   </div>
-                  {session.status === "closed" && (
-                    <>
-                      <div className="rounded bg-gray-50 p-2">
-                        <p className="text-gray-500">{t("declared_amount")}</p>
-                        <p className="font-medium">
-                          <MonetaryDisplay amount={session.closing_declared} />
-                        </p>
-                      </div>
-                      <div className="rounded bg-gray-50 p-2">
-                        <p className="text-gray-500">{t("difference")}</p>
-                        <p
-                          className={`font-medium ${getDifferenceColor(session.closing_difference)}`}
-                        >
-                          {isPositive(session.closing_difference) ? "+" : ""}
-                          <MonetaryDisplay
-                            amount={session.closing_difference}
-                          />
-                        </p>
-                      </div>
-                    </>
-                  )}
                 </div>
 
+                {session.difference_status === "open" && (
+                  <Badge variant="secondary">{t("pending_review")}</Badge>
+                )}
                 {session.closed_at && (
                   <p className="text-xs text-gray-400">
                     {t("closed_at")}: {formatDateTime(session.closed_at)}

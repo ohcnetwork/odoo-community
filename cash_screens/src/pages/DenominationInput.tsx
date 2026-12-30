@@ -6,16 +6,17 @@ import { MonetaryDisplay } from "@/components/ui/monetary-display";
 
 import { useTranslation } from "@/hooks/useTranslation";
 
-// Common denominations in descending order
-const DENOMINATIONS = [500, 200, 100, 50, 20, 10, 5, 2, 1];
-
 interface DenominationInputProps {
+  currency: string | null;
+  values: number[];
   value: Record<string, number>;
   onChange: (value: Record<string, number>) => void;
   disabled?: boolean;
 }
 
 export default function DenominationInput({
+  values,
+  currency,
   value,
   onChange,
   disabled = false,
@@ -23,7 +24,8 @@ export default function DenominationInput({
   const { t } = useTranslation();
 
   const handleDenominationChange = (denom: number, count: string) => {
-    const numCount = parseInt(count) || 0;
+    const numCount = Number(count);
+    if (!Number.isSafeInteger(numCount) || numCount < 0) return;
     const newValue = { ...value };
 
     if (numCount > 0) {
@@ -40,12 +42,11 @@ export default function DenominationInput({
       <Label className="text-base font-medium">
         {t("denomination_breakdown")}
       </Label>
-      <div className="grid grid-cols-3 gap-3">
-        {DENOMINATIONS.map((denom) => (
+      <div className="grid grid-cols-2 gap-3">
+        {values.map((denom) => (
           <div key={denom} className="flex items-center gap-2">
-            <span className="w-12 text-sm font-medium text-gray-600">
-              {t("currency_symbol")}
-              {denom}
+            <span className="min-w-16 text-sm font-medium text-gray-600">
+              <MonetaryDisplay currency={currency} amount={denom} />
             </span>
             <span className="text-gray-400">×</span>
             <Input
@@ -64,12 +65,11 @@ export default function DenominationInput({
         <div className="text-right">
           <span className="text-sm text-gray-500">{t("total")}: </span>
           <span className="text-lg font-semibold">
-            {t("currency_symbol")}
             <MonetaryDisplay
               amount={add(
                 ...Object.entries(value).map((factors) => multiply(...factors)),
               )}
-              hideCurrency
+              currency={currency}
             />
           </span>
         </div>

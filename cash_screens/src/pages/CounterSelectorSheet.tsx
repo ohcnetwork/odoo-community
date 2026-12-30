@@ -5,7 +5,7 @@ import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 
-import { round, zodDecimal } from "@/lib/decimal";
+import { ACCOUNTING_PRECISION, round, zodDecimal } from "@/lib/decimal";
 import { mutate } from "@/lib/request";
 
 import { Badge } from "@/components/ui/badge";
@@ -160,18 +160,12 @@ export default function CounterSelectorSheet({
                 <FormItem>
                   <FormLabel>{t("opening_balance")}</FormLabel>
                   <FormControl>
-                    <div className="relative">
-                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500">
-                        {t("currency_symbol")}
-                      </span>
-                      <Input
-                        type="number"
-                        min="0"
-                        {...field}
-                        className="pl-8"
-                        placeholder="0.00"
-                      />
-                    </div>
+                    <Input
+                      type="number"
+                      min="0"
+                      step={10 ** -ACCOUNTING_PRECISION}
+                      {...field}
+                    />
                   </FormControl>
                   <FormMessage />
                 </FormItem>

@@ -6,18 +6,17 @@
         <field name="inherit_id" ref="account.res_config_settings_view_form"/>
         <field name="arch" type="xml">
             <xpath expr="//form" position="inside">
-                <app string="Care Connector" name="care_connector">
-                    <block title="Invoice Settings" name="care_invoice_settings_block">
-                        <setting id="invoice_cash_rounding_setting" string="Invoice Rounding"
-                                 help="Default cash rounding method to apply on invoices created via Care connector">
-                            <field name="invoice_cash_rounding_id"/>
+                <app string="CARE" name="care_connector">
+                    <block title="Connection" name="care_connection_settings_block">
+                        <setting string="CARE web address" company_dependent="1"
+                                 help="Use the staff web app address for links on CARE records. Each user signs in to CARE with their own permissions.">
+                            <field name="care_base_url" widget="url" class="w-100" placeholder="https://care.example.org"/>
                         </setting>
                     </block>
-                    <block title="Payment Method Restriction" name="care_credit_payment_settings_block">
-                        <setting id="care_credit_journal_setting"
-                                 string="Restricted Payment Journal"
-                                 help="Select a journal that requires per-partner payment method validation. Only payment method lines from this journal will be available as allowed methods on partners.">
-                            <field name="care_credit_journal_id"/>
+                    <block title="Invoices" name="care_invoice_settings_block">
+                        <setting string="Invoice rounding" company_dependent="1"
+                                 help="Apply this rounding method to customer invoices imported from CARE.">
+                            <field name="care_rounding_id"/>
                         </setting>
                     </block>
                 </app>
@@ -25,4 +24,3 @@
         </field>
     </record>
 </odoo>
-

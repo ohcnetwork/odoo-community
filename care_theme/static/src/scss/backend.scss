@@ -138,3 +138,7 @@
     outline: none;
     box-shadow: none;
 }
+
+.btn-primary:not(.o_arrow_button):not(:disabled) {
+    box-shadow: 0 2px 5px rgba(#065f46, .27), inset 0 1px rgba(#a7f3d0, .3);
+}

@@ -1,0 +1,58 @@
+name: Verify CARE integration
+
+on:
+  pull_request:
+  push:
+    branches: [main, "20.0"]
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -m pip install build ruff==0.14.14
+      - run: ruff check care_plugin && ruff format --check care_plugin
+      - run: python scripts/package_addons.py
+      - run: python -m build --wheel --outdir dist care_plugin
+
+  odoo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the add-ons and run Odoo tests on a disposable database
+        run: |
+          export ODOO_DB_PASSWORD="$(openssl rand -hex 24)"
+          export CARE_ODOO_PASSWORD="$(openssl rand -hex 24)"
+          export ODOO_ADMIN_PASSWORD="$(openssl rand -hex 24)"
+          docker compose build odoo-setup
+          docker compose up -d --wait odoo-db
+          # The opt-in care_theme_browser tag requires native Chrome and websocket-client.
+          docker compose run --rm --no-deps -v "$PWD:/mnt/care-addons:ro" odoo-setup \
+            odoo -d care_addon_test -i care_inventory,care_l10n_in,cash_denomination,account_discounts,care_theme \
+            --test-tags /care_connector,/care_inventory,/care_l10n_in,/cash_denomination,/account_discounts,/care_theme \
+            --stop-after-init --max-cron-threads=0
+
+  cash-ui:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cash_screens
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: cash_screens/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run build

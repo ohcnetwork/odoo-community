@@ -14,6 +14,7 @@
         font-size: 2.25rem;
         font-weight: 650;
         letter-spacing: -.03em;
+        overflow-wrap: anywhere;
     }
 
     h2 {
@@ -48,6 +49,7 @@
         }
 
         kbd {
+            white-space: nowrap;
             margin-left: auto;
             font-family: inherit;
             font-weight: 500;
@@ -56,16 +58,18 @@
 
     .o_care_home_apps {
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+        grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
         gap: .875rem;
 
         @include media-breakpoint-up(lg) {
-            grid-template-columns: repeat(5, 1fr);
+            grid-template-columns: repeat(5, minmax(0, 1fr));
         }
     }
 
     .o_app {
         display: flex;
+        min-width: 0;
+        overflow-wrap: anywhere;
         flex-direction: column;
         gap: .7rem;
         border: 1px solid $o-gray-300;
@@ -92,6 +96,23 @@
 
         small {
             color: $o-gray-600;
+        }
+    }
+
+    .o_app:focus-visible, .o_care_home_search:focus-visible {
+        outline: 2px solid $o-brand-primary;
+        outline-offset: 2px;
+    }
+
+    @include media-breakpoint-down(sm) {
+        padding: 1.5rem 1rem;
+
+        h1 {
+            font-size: 1.75rem;
+        }
+
+        .o_care_home_search kbd {
+            display: none;
         }
     }
 
@@ -156,14 +177,42 @@
     .o_menu_brand, .o_menu_sections {
         display: none !important;
     }
+}
 
-    .o_navbar_apps_menu button {
-        width: 104px;
-        margin-left: .75rem;
-        background: url("/care_theme/static/src/img/care_logo_on_light.svg") left center / contain no-repeat;
+.o_main_navbar {
+    .o_navbar_apps_menu {
+        display: flex;
+        align-items: center;
+    }
 
-        i {
-            display: none;
+    .o_care_home_button {
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        height: 100%;
+        padding: 0 1.15rem;
+        border: 0;
+        border-right: 1px solid $o-gray-300;
+        background: transparent;
+
+        img {
+            width: 92px;
+            height: 32px;
+            object-fit: contain;
+        }
+
+        &:hover, &:focus-visible {
+            background-color: $o-navbar-entry-bg--active;
+        }
+
+        &.o_care_mobile_home {
+            padding: 0 .75rem;
+            border: 0;
+
+            img {
+                width: 29px;
+            }
         }
     }
 }

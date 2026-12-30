@@ -7,12 +7,36 @@
         <field name="inherit_id" ref="account.view_account_payment_form"/>
         <field name="arch" type="xml">
             <xpath expr="//field[@name='payment_method_line_id']" position="after">
-                <field name="x_care_id" readonly="1"/>
-                <field name="bank_reference"/>
-                <field name="location"/>
-                <field name="cashier"/>
+                <field name="care_url" widget="url" string="CARE payment" text="Open in CARE" invisible="not care_url"/>
+                <field name="care_account_url" widget="url" text="View billing account" invisible="not care_account_url"/>
+                <field name="x_care_id" invisible="not x_care_id or care_url"/>
+                <field name="bank_reference" invisible="not x_care_id"/>
+                <field name="location" invisible="not x_care_id"/>
+                <field name="cashier" invisible="not x_care_id"/>
                 <!-- cash_session_id field is added by cash_denomination module -->
             </xpath>
+        </field>
+    </record>
+    <record id="view_care_payment_list" model="ir.ui.view">
+        <field name="name">account.payment.list.care</field>
+        <field name="model">account.payment</field>
+        <field name="inherit_id" ref="account.view_account_payment_tree"/>
+        <field name="arch" type="xml">
+            <field name="name" position="after">
+                <field name="bank_reference" optional="hide"/>
+                <field name="care_url" widget="url" text="Open in CARE" optional="hide" invisible="not care_url"/>
+            </field>
+        </field>
+    </record>
+    <record id="view_care_payment_search" model="ir.ui.view">
+        <field name="name">account.payment.search.care</field>
+        <field name="model">account.payment</field>
+        <field name="inherit_id" ref="account.view_account_payment_search"/>
+        <field name="arch" type="xml">
+            <field name="partner_id" position="after">
+                <field name="bank_reference"/>
+                <field name="x_care_id"/>
+            </field>
         </field>
     </record>
 </odoo>

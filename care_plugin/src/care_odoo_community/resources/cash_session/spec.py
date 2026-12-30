@@ -29,7 +29,11 @@ class SessionData(BaseModel):
 
     id: int
     status: str
+    currency: str | None = None
+    denominations: list[Decimal] = Field(default_factory=list)
     opening_balance: Decimal
+    pending_outgoing_amount: Decimal = Decimal(0)
+    available_balance: Decimal | None = None
     expected_amount: Decimal
     counter_id: int
     counter_x_care_id: str

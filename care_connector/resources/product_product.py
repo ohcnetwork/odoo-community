@@ -1,116 +1,57 @@
-from odoo.http import request
-import logging
-from .product_category import CategoryUtility
+from odoo import Command
 
-
-logger = logging.getLogger(__name__)
+from ..authentication.authenticate_user import CareError
+from .common import by_care_id
+from .product_category import CategoryUtility, catalog_values, check_facility
 
 
 class ProductUtility:
     @classmethod
-    def get_or_create_product(cls, user_env, product_data):
-        """Retrieve or create product, handle archive/unarchive logic"""
-        try:
-            product_product_model = user_env["product.product"]
-            product = product_product_model.with_context(active_test=False).search(
-                [("x_care_id", "=", product_data.x_care_id)], limit=1
+    def get_or_create_product(cls, env, data, *, for_invoice=False):
+        """CARE charges are service products. Stock valuation and lots belong to Odoo."""
+        template = by_care_id(env, "product.template", data.x_care_id)
+        if template and (template.type != "service" or len(template.product_variant_ids) != 1):
+            raise CareError("A CARE charge must be linked to a single service product")
+        check_facility(template, data)
+        if template and (for_invoice or (data.source_revision or 0) < template.care_source_revision):
+            # Delayed workers and historical charge snapshots cannot revert current catalog data.
+            return template.product_variant_ids
+
+        active = data.status not in {"draft", "retired"}
+        metadata = catalog_values(data)
+        if template and not active:
+            if not data.facility_external_id:
+                metadata["care_slug"] = False
+            template.write({**metadata, "active": False})
+            return template.product_variant_ids
+
+        category = CategoryUtility.get_or_create_category(env, data.category, reference=True)
+        check_facility(category, data)
+        products = env["product.template"]
+        taxes = products._care_sale_taxes(data.taxes)
+        vals = {
+            "name": data.product_name,
+            "list_price": data.mrp,
+            "categ_id": category.id,
+            "taxes_id": [Command.set(taxes.ids)],
+            **products._care_local_values(data),
+            **metadata,
+        }
+        if template:
+            if data.status:
+                vals["active"] = active
+            # Native Odoo reactivates the existing variant only when archived variants are hidden.
+            template.with_context(active_test=True).write(vals)
+        else:
+            template = products.create(
+                {
+                    **vals,
+                    "company_id": env.company.id,
+                    "x_care_id": data.x_care_id,
+                    "type": "service",
+                    "purchase_ok": False,
+                }
             )
-            category_data = product_data.category
-            tax_list = product_data.taxes
-            status = product_data.status.value if product_data.status else None
-            category = CategoryUtility.get_or_create_category(user_env, category_data)
-
-            categ_id = category.id if category else None
-
-            taxes_ids = None
-            if tax_list and len(tax_list) > 0:
-                taxes_ids = cls._get_or_create_taxes(user_env, tax_list)
-
-            product_vals = {
-                "name": product_data.product_name
-                if product_data.product_name
-                else "New Product",
-                "x_care_id": product_data.x_care_id,
-                "list_price": product_data.mrp or 0.0,
-                "standard_price": product_data.cost or 0.0,
-                "categ_id": categ_id,
-            }
-
-            if product_data.hsn:
-                product_vals["l10n_in_hsn_code"] = product_data.hsn
-
-            if taxes_ids:
-                product_vals.update(
-                    {
-                        "taxes_id": [(6, 0, taxes_ids["sale_tax"])],
-                        "supplier_taxes_id": [(6, 0, taxes_ids["purchase_tax"])],
-                    }
-                )
-
-            if not product:
-                product = product_product_model.create(product_vals)
-            else:
-                product.write(product_vals)
-
-            if product.product_tmpl_id and status:
-                if status == "retired" and product.product_tmpl_id.active:
-                    product.product_tmpl_id.active = False
-                    product.active = False
-                elif (
-                    status in ["draft", "active"] and not product.product_tmpl_id.active
-                ):
-                    product.product_tmpl_id.active = True
-                    product.active = True
-
-            return product
-
-        except Exception as e:
-            raise Exception(f"{str(e)}")
-
-    @classmethod
-    def _get_or_create_taxes(cls, user_env, tax_list):
-        try:
-            account_tax_model = user_env["account.tax"]
-            sale_tax_ids = []
-            purchase_tax_ids = []
-            tax_percentage_total = int(
-                sum(tax_data.tax_percentage for tax_data in tax_list)
-            )
-            # 0% GST from Care is an exempt supply, which l10n_in names "0% Exempt" for sales and purchases alike
-            is_exempt = all(tax_data.tax_percentage == 0 for tax_data in tax_list)
-            # TODO: Handle multiple taxes properly in future if required
-            tax_name = "IGST" if len(tax_list) == 1 else "GST"
-            for tax_type in ["sale", "purchase"]:
-                if is_exempt:
-                    name = "0% Exempt"
-                else:
-                    name = f"{tax_percentage_total}% {tax_name} {tax_type[0].upper()}"
-                logger.info(f"Name: {name}")
-                existing_tax = account_tax_model.search(
-                    [
-                        ("name", "=", name),
-                        ("amount", "=", tax_percentage_total),
-                        ("type_tax_use", "=", tax_type),
-                    ],
-                    limit=1,
-                )
-                logger.info(f"Existing Tax: {existing_tax}")
-
-                if not existing_tax:
-                    return {
-                        "purchase_tax": [],
-                        "sale_tax": [],
-                    }
-
-                if tax_type == "sale":
-                    sale_tax_ids.append(existing_tax.id)
-                else:
-                    purchase_tax_ids.append(existing_tax.id)
-
-            return {
-                "purchase_tax": purchase_tax_ids,
-                "sale_tax": sale_tax_ids,
-            }
-
-        except Exception as e:
-            raise Exception(f"{str(e)}")
+            if not active:
+                template.active = False
+        return template.with_context(active_test=False).product_variant_ids.ensure_one()

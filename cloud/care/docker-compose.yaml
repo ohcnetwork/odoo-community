@@ -1,0 +1,148 @@
+# Care next to Odoo on the same server. odoo-server adds this file when CARE_DOMAIN is set: see docs/cloud.md
+x-care: &care
+  image: care-odoo:latest
+  build: &build
+    context: .
+    dockerfile: cloud/care/Dockerfile
+    target: care
+    args: &args
+      CARE_IMAGE: ${CARE_IMAGE:-ghcr.io/ohcnetwork/care:latest}
+      CARE_WEB_VERSION: ${CARE_WEB_VERSION:-develop}
+      CARE_WEB_DIGEST: ${CARE_WEB_DIGEST:-}
+  restart: unless-stopped
+  logging: &logging
+    driver: json-file
+    options: {max-size: 20m, max-file: "5"}
+
+x-environment: &environment
+  DJANGO_SETTINGS_MODULE: config.settings.production
+  DJANGO_SECRET_KEY: ${CARE_SECRET_KEY:?}
+  JWKS_BASE64: ${CARE_JWKS:?}
+  # Caddy does this
+  DJANGO_SECURE_SSL_REDIRECT: "false"
+  DATABASE_URL: postgres://care:${CARE_DB_PASSWORD:?}@care-db:5432/care
+  POSTGRES_HOST: care-db
+  POSTGRES_PORT: "5432"
+  POSTGRES_USER: care
+  POSTGRES_PASSWORD: ${CARE_DB_PASSWORD}
+  POSTGRES_DB: care
+  REDIS_URL: redis://care-redis:6379/0
+  DJANGO_ADMIN_URL: django-admin
+  CURRENT_DOMAIN: ${CARE_DOMAIN}
+  BACKEND_DOMAIN: ${CARE_DOMAIN}
+  CSRF_TRUSTED_ORIGINS: '["https://${CARE_DOMAIN}", "https://${CARE_SPARE_DOMAIN:-$CARE_DOMAIN}"]'
+  USE_SMS: "false"
+  DJANGO_EMAIL_BACKEND: ${CARE_EMAIL_BACKEND:-django.core.mail.backends.dummy.EmailBackend}
+  BUCKET_PROVIDER: MINIO
+  BUCKET_KEY: care
+  BUCKET_SECRET: ${CARE_FILES_PASSWORD:?}
+  BUCKET_ENDPOINT: http://care-files:9000
+  # Browsers fetch files from here. The spare address works without a DNS record
+  BUCKET_EXTERNAL_ENDPOINT: https://${CARE_SPARE_DOMAIN:-$CARE_DOMAIN}
+  FILE_UPLOAD_BUCKET: patient-bucket
+  FACILITY_S3_BUCKET: facility-bucket
+  GUNICORN_WORKERS: ${CARE_WORKERS:-2}
+  # Inside the server, so without HTTPS
+  CARE_ODOO_HOST: odoo
+  CARE_ODOO_PORT: "8069"
+  CARE_ODOO_PROTOCOL: http
+  CARE_ODOO_DATABASE: ${ODOO_DB:-odoo}
+  CARE_ODOO_USERNAME: ${CARE_ODOO_USERNAME:-care-integration}
+  CARE_ODOO_PASSWORD: ${CARE_ODOO_PASSWORD}
+  CARE_ODOO_BILLING_SYNC: ${CARE_ODOO_BILLING_SYNC:-${CARE_ODOO_PAIRED:-false}}
+  CARE_ODOO_CATALOG_SYNC: ${CARE_ODOO_CATALOG_SYNC:-${CARE_ODOO_PAIRED:-false}}
+  CARE_ODOO_INVENTORY_SYNC: ${CARE_ODOO_INVENTORY_SYNC:-${CARE_ODOO_PAIRED:-false}}
+  CARE_ODOO_CASH_SESSIONS: ${ODOO_CASH_SESSIONS:-false}
+  CARE_ODOO_HR_SYNC: ${ODOO_HR:-false}
+
+services:
+  care-db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: care
+      POSTGRES_PASSWORD: ${CARE_DB_PASSWORD}
+    volumes:
+      - care-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "care"]
+      interval: 5s
+      retries: 20
+    logging: *logging
+
+  care-redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - care-redis:/data
+    logging: *logging
+
+  # Uploaded files, with the S3 interface Care needs
+  care-files:
+    image: pgsty/silo:latest
+    restart: unless-stopped
+    entrypoint: ["sh", "/start.sh"]
+    environment:
+      MINIO_ROOT_USER: care
+      MINIO_ROOT_PASSWORD: ${CARE_FILES_PASSWORD}
+      MINIO_BROWSER: "off"
+    volumes:
+      - ./cloud/care/files.sh:/start.sh:ro
+      - care-files:/data
+    logging: *logging
+
+  # Updates the database and loads the sample hospital into an empty one, then stops
+  care-setup:
+    <<: *care
+    restart: "no"
+    command: ["/opt/cloud/setup.sh"]
+    depends_on:
+      care-db: {condition: service_healthy}
+      care-redis: {condition: service_started}
+    environment:
+      <<: *environment
+      CARE_SAMPLE_DATA: ${CARE_SAMPLE_DATA:-false}
+      CARE_ADMIN_PASSWORD: ${CARE_ADMIN_PASSWORD:-}
+      CARE_STAFF_PASSWORD: ${CARE_STAFF_PASSWORD:-}
+      # odoo-server connect sends the sample data to Odoo afterwards
+      CARE_ODOO_BILLING_SYNC: "false"
+      CARE_ODOO_CATALOG_SYNC: "false"
+      CARE_ODOO_INVENTORY_SYNC: "false"
+      CARE_ODOO_CASH_SESSIONS: "false"
+      CARE_ODOO_HR_SYNC: "false"
+
+  care: &app
+    <<: *care
+    command: ["./start.sh"]
+    environment: *environment
+    depends_on:
+      care-setup: {condition: service_completed_successfully}
+      care-files: {condition: service_started}
+
+  care-worker:
+    <<: *app
+    command: ["./celery_worker.sh"]
+    # Each check starts a second copy of Care, so not every 30 seconds
+    healthcheck: {interval: 10m, start_period: 2m}
+
+  care-beat:
+    <<: *app
+    command: ["./celery_beat.sh"]
+    healthcheck: {start_period: 2m}
+
+  caddy:
+    image: care-web:latest
+    build:
+      <<: *build
+      target: web
+    environment:
+      CARE_DOMAIN: ${CARE_DOMAIN}
+      CARE_SPARE_DOMAIN: ${CARE_SPARE_DOMAIN:-}
+    volumes:
+      - ./cloud/care/Caddyfile:/etc/caddy/care.caddy:ro
+
+volumes:
+  care-db:
+  care-redis:
+  care-files:

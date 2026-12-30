@@ -56,6 +56,12 @@ python manage.py sync_odoo_billing
 
 The **billing** command queues real financial documents for posting. Use a small, reconciled window of CARE creation dates, inclusive in CARE local time. Both dates are required. Issued and balanced invoices come first, followed by active completed patient payments and refunds. Drafts, cancelled documents, third-party payments, adjustments and previously queued records are excluded. Include the target invoice in the window or import it first. Historical cash payments cannot enter a current cashier session. Check fiscal lock dates, taxes and opening balances with accounting. Avoid importing amounts already represented by a ledger cutover or manual entry. History does not reconstruct past cancellation sequences. The queue commits as one transaction before any delivery.
 
+### Currency
+
+Use one currency for the CARE deployment and the Odoo company. CARE sends numeric amounts. The connector posts them in the company currency without conversion. `check_odoo_sync` reports that currency and checks precision. It cannot verify the currency symbol shown in a user's CARE browser or on a printed receipt.
+
+Before enabling billing, compare the currency on a CARE invoice, receipt and printout with the Odoo company and journals. The reference CARE frontend at `b88e9ff9e` formats amounts in INR in `src/components/ui/monetary-display.tsx`. A non-INR deployment needs a frontend and templates that display the intended currency. Changing the Odoo localization alone leaves the CARE display unchanged.
+
 ### Rounding
 
 CARE uses two decimal places for accounting and defaults to **zero decimal places for the final invoice total**. With that configuration select **Settings → CARE → Invoice rounding** and a company cash rounding rule with precision `1.00`, method **Nearest**, strategy **Add a rounding line**, and approved gain and loss accounts. An amount of 8.40 then posts as 8.00 with a separate rounding line. If `INVOICE_FINAL_AMOUNT_PRECISION` already matches the currency precision, ordinary currency rounding normally suffices. Verify the actual settings and representative credit notes and tax-inclusive bills. A total mismatch stays pending for review.

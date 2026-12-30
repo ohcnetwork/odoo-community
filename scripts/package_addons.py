@@ -24,6 +24,7 @@ def check(addon):
             raise ValueError(f"Missing local dependency {dep}")
     for filename in [
         *manifest["data"],
+        *manifest.get("images", []),
         "__init__.py",
         "static/description/index.html",
         "static/description/icon.png",

@@ -4,6 +4,8 @@
       <h2 class="oe_slogan">CARE Pharmacy Inventory</h2>
       <h3 class="oe_slogan">From an Odoo receipt to a CARE dispense</h3>
       <p>Purchase, receive, transfer and count medicine in Odoo. Publish available quantities to CARE at the locations where staff dispense to patients.</p>
+      <img class="img-fluid border rounded" src="lot.png" alt="Odoo dressing pack lot linked to a CARE product and a dispensing location"/>
+      <p class="text-muted text-center">In this demo, lot LIVE-001 supplies one CARE product at one dispensing location.</p>
     </div>
   </div>
   <div class="oe_row oe_spaced">
@@ -23,6 +25,9 @@
           <tr><td>Return 1 usable unit</td><td>9</td><td>3</td><td>6</td></tr>
         </tbody>
       </table>
+      <h3>Trace a return</h3>
+      <p>Check the lot, quantity and direction of the stock movement. Open the return order or the original dispense in CARE with your own staff permissions.</p>
+      <img class="img-fluid border rounded" src="return.png" alt="Four packs returned to stock with links to both CARE orders"/>
       <h3>Deployment requirements</h3>
       <p>Requires CARE Connector, Purchase, Inventory and Expiration Dates on Odoo Community 20. Use a self-hosted server with the Python packages packaging and Pydantic 2.7 or later in the 2.x series. The companion CARE plugin requires Celery and a scheduler. Configure HTTPS and a dedicated Odoo service account.</p>
       <p>Use existing CARE products and dedicated internal locations. One Odoo inventory unit must equal one CARE dispensing unit. Lot tracked and untracked stock are supported. Serial numbers, sealed packages and consigned stock are excluded.</p>

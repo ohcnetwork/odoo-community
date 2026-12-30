@@ -23,6 +23,7 @@
 
 ## Operating boundaries
 
+- The CARE API supplies amounts without a currency code. The connector checks the Odoo currency, journal and precision. The operator must also [verify the CARE display and receipt currency](community.md#currency). A symbol mismatch can misstate a valid numerical balance.
 - Each enabled deployment targets one Odoo database and primary company. Inventory locations and batches are explicitly mapped. The staff, service catalog and billing switches are deployment-wide. Keep unrelated legal entities separate.
 - A dispensing unit must equal one Odoo inventory unit. Confirm the conversion on purchase packs in Odoo. Use dedicated internal shelves. Fractional remainders, serial-numbered items, sealed packages, child bins and consignment are excluded. A new lot needs a corresponding CARE Product and mapping before dispensing.
 - Stock sync is asynchronous. A simultaneous Odoo reservation can still cause an issue to fail after CARE commits. Keep competing withdrawals off dispensing shelves. Monitor pending queue age, failed events and the last successful refresh. Reconcile with the pharmacist before retrying. The integration cannot guarantee a distributed transaction.
@@ -45,11 +46,17 @@ The tests used native Odoo Community 20.0, PostgreSQL 17 and the CARE revision a
 | Optional Odoo staff and roster | 25 passed | Staff update and retirement, restricted access, roster management and explicit leave permission |
 | Cash frontend | 4 passed | Type checking, lint and production build also passed. npm audit found no known advisories at review time |
 
-The service account bootstrap ran twice on the same local company. The packaging checks compared archive entries with the source files. Django found no ungenerated model migrations. The Compose configuration and shell syntax passed validation. The complete Docker image build, remote CI run, browser walkthrough and Odoo Apps review remain unverified.
+The service account bootstrap ran twice on the same local company. The packaging checks compared archive entries with the source files. Django found no ungenerated model migrations. The Compose configuration and shell syntax passed validation. The complete Docker image build, remote CI run and Odoo Apps review remain unverified.
+
+### Browser walkthrough
+
+The local walkthrough used fictional records in Odoo Community 20 and CARE. We followed Odoo links to the source invoice, payment, dispense, patient return, credit note and pharmacy inventory. Both applications showed a paid 195.00 invoice, the same bank payment reference and a 25.00 credit for four packs. The stock views showed ten units of lot LIVE-001 available after the return.
+
+The walkthrough shows existing records in tabs opened before filming. The financial documents came from the CARE billing sync. The pharmacy orders used fixtures matching the live stock test and the final CARE quantity came from Odoo reconciliation. The video demonstrates navigation and the resulting balances. The separate paired API test above exercised the stock and billing writes. Only the isolated demo copy of the CARE frontend used USD formatting to match the Odoo test company. The release contains no CARE core or frontend currency change.
 
 ## Release checks
 
 1. Run the [installation checks](community.md#checks) with and without the optional India and cash modules. Test the [CARE plug](../care_plugin/README.md#tests) and complete a live stock cycle on a disposable database. Rehearse failed delivery and recovery.
 2. Restore a representative staging backup, follow the [cutover checklist](upgrade.md) and reconcile counts, payments and company permissions. Confirm invoice rounding, refunds, unsupported tax configurations, worker restart and cash handover. Measure snapshot duration at expected stock volume.
-3. Run `python scripts/package_addons.py`. Review each manifest, its license, external Python dependencies and the generated archive list. Use a clean versioned release branch containing only the modules intended for Odoo Apps. Supply support and privacy information, capture current screenshots with fictional data and verify the Apps listing and installation on the target host.
+3. Run `python scripts/package_addons.py`. Review each manifest, its license, external Python dependencies and the generated archive list. Use a clean versioned release branch containing only the modules intended for Odoo Apps. Review the supplied demo screenshots and privacy disclosures. Add support information and verify the Apps listing and installation on the target host.
 4. Publish only after the operator has signed off on the workflows, supported versions and recovery procedures. The generated files are release candidates. Packaging does not submit or validate a listing with Odoo.

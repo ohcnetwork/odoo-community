@@ -6,6 +6,7 @@
     "author": "Open Healthcare Network",
     "website": "https://github.com/ohcnetwork/odoo-community",
     "license": "LGPL-3",
+    "images": ["static/description/invoice.png", "static/description/payment.png"],
     "installable": True,
     "depends": ["base", "stock", "contacts", "account"],
     "external_dependencies": {

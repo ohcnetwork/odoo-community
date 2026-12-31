@@ -1,5 +1,5 @@
 #!/bin/bash
-# Usage: odoo-server update [branch] | backup | restore FILE | domain NAME [CARE-NAME] | user LOGIN | connect | start | compose ...
+# Usage: odoo-server update [branch] | backup | restore FILE | domain NAME [CARE-NAME] | user LOGIN | connect | stock | start | compose ...
 set -euo pipefail
 
 DIR=${ODOO_DIR:-/opt/odoo-community}
@@ -119,6 +119,31 @@ start() {
     compose up -d --remove-orphans
 }
 
+stock() {
+    # Moves the stock CARE holds to Odoo, and lets Odoo keep it from then on. Safe to run again
+    [ -n "$CARE" ] || { echo "Care is not on this server" >&2; exit 1; }
+    local work data
+    (backup)
+    work=$(mktemp -d)
+    if grep -q '^CARE_ODOO_INVENTORY_SYNC=' "$ENV_FILE"; then
+        sed -i 's/^CARE_ODOO_INVENTORY_SYNC=.*/CARE_ODOO_INVENTORY_SYNC=true/' "$ENV_FILE"
+    else
+        echo CARE_ODOO_INVENTORY_SYNC=true >> "$ENV_FILE"
+    fi
+    echo "Moving the stock. Care is closed until this is done"
+    compose stop care care-worker care-beat
+    # shellcheck disable=SC2064
+    trap "rm -rf '$work'; compose up -d --no-build" EXIT
+    care_once() { compose run --rm --no-deps -T care python manage.py "$@"; }
+    care_once move_stock_to_odoo export > "$work/out"
+    data=$(tail -n 1 "$work/out" | base64 -w 0)
+    { echo "STOCK = '$data'"; cat "$DIR/cloud/care/opening_stock.py"; } > "$work/load.py"
+    compose exec -T -e CARE_ODOO_USERNAME="$(setting CARE_ODOO_USERNAME)" odoo \
+        /entrypoint.sh odoo shell -d "$DB" --no-http --log-level=warn < "$work/load.py"
+    care_once move_stock_to_odoo finish
+    care_once check_odoo_sync
+}
+
 domain() {
     local name=${1:?Give the address, such as odoo.example.org} care=${2:-$CARE}
     [[ $name$care =~ ^[A-Za-z0-9.-]+$ ]] || { echo "Give only the names, without https://" >&2; exit 1; }
@@ -188,7 +213,7 @@ main() {
     local command=${1:-}
     shift || true
     case $command in
-        backup | restore | update | domain | user | connect | start | base_image | compose) "$command" "$@" ;;
+        backup | restore | update | domain | user | connect | stock | start | base_image | compose) "$command" "$@" ;;
         *) sed -n '2s/^# //p' "$0"; exit 1 ;;
     esac
 }

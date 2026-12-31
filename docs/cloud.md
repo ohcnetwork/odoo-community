@@ -25,7 +25,7 @@ These can be set on the same line in `cloud-init.yaml`:
 | `CARE_DOMAIN` | `care` in place of `odoo` in Odoo's address | CARE's address |
 | `CARE_SAMPLE_DATA` | `true` | Loads a fictional hospital in Kerala with staff, 144 patients and bills. **Use `false` for a real hospital** |
 | `ODOO_ZERO_GST` | `exempt` | What a 0% GST line from CARE means: `exempt`, `nil_rated`, `non_gst`, or empty. Ask the accountant |
-| `CARE_ODOO_INVENTORY_SYNC` | `false` | Let Odoo own the pharmacy stock. Read [inventory-care.md](inventory-care.md) before turning it on |
+| `CARE_ODOO_INVENTORY_SYNC` | `false` | Lets Odoo own the pharmacy stock. For a CARE that already holds stock, run `odoo-server stock` instead |
 
 Passwords are made on the server and are only in `/etc/odoo-community.env`. Read them with
 `ssh root@<server> cat /etc/odoo-community.env`.
@@ -54,6 +54,7 @@ CARE is what the project publishes from its `develop` branch, with [the Odoo plu
 | `odoo-server domain odoo.example.org care.example.org` | Moves Odoo and CARE to other addresses. Point their DNS records at the server first |
 | `odoo-server user <username>` | Adds an administrator to Odoo and CARE, or gives somebody a new password in both. Asks for the password |
 | `odoo-server connect` | Sends CARE's services, staff, bills and payments that are not in Odoo yet, and checks the connection |
+| `odoo-server stock` | Backs up, moves the stock CARE holds to Odoo, and keeps both in sync from then on. Read [Pharmacy stock](#pharmacy-stock) first |
 | `odoo-server backup` | Makes a backup now |
 | `odoo-server restore <file>` | Replaces everything in Odoo and CARE with a backup. The data from before is kept until the next restore |
 | `odoo-server compose logs --tail 100 odoo` | Shows Odoo's log |
@@ -67,8 +68,8 @@ run `odoo-server start`.
 
 ## How CARE and Odoo work together
 
-New services, staff, bills and payments in CARE go to Odoo within a minute. The pharmacy's stock stays in CARE unless
-you turn on `CARE_ODOO_INVENTORY_SYNC`. Patients can't sign in to CARE, because that needs an SMS service.
+New services, staff, bills and payments in CARE go to Odoo within a minute. Drafts of bills stay in CARE. Patients can't
+sign in to CARE, because that needs an SMS service.
 
 To use this Odoo from a CARE on another server, install with `CARE=false` and give that CARE these settings, with
 `CARE_ODOO_PASSWORD` from the file above. The rest is in [community.md](community.md).
@@ -80,6 +81,20 @@ CARE_ODOO_PROTOCOL=https
 CARE_ODOO_DATABASE=odoo
 CARE_ODOO_USERNAME=care-integration
 ```
+
+### Pharmacy stock
+
+The stock stays in CARE until you run `odoo-server stock`. It closes CARE for a few minutes and moves every balance, lot
+number and expiry date to Odoo. Finish open work first, because it also:
+
+- closes store requests and deliveries that are not finished. Units on their way go back to the store that sent them;
+- cancels medicines that are being prepared, with their charges, and returns the units. They can be dispensed again;
+- gives lots with a missing or repeated number a new one. Expired lots, and lots without an expiry date, can't be
+  dispensed until their date is corrected in Odoo.
+
+After that, buy, receive and count stock in Odoo. CARE shows it within a minute. Dispensing and transfers stay in CARE
+and reach Odoo at once, so Odoo has to be running. Medicines handed over before the move can't be returned in CARE.
+More is in [inventory-care.md](inventory-care.md).
 
 ## Email
 

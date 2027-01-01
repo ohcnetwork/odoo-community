@@ -1,0 +1,47 @@
+# Imported by ../Caddyfile when Care is on this server
+{$CARE_DOMAIN} {$CARE_SPARE_DOMAIN} {
+	tls {
+		on_demand
+	}
+	encode gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options SAMEORIGIN
+		Referrer-Policy strict-origin-when-cross-origin
+		Permissions-Policy "geolocation=(self), microphone=(self), camera=(self)"
+	}
+
+	# Not /admin: the web app has pages there
+	@server path /api/* /django-admin/* /staticfiles/* /mediafiles/* /ping/* /health/*
+	handle @server {
+		reverse_proxy care:9000
+	}
+
+	@files path /patient-bucket/* /facility-bucket/*
+	handle @files {
+		# An uploaded web page must not run as if it were Care
+		header Content-Security-Policy "script-src 'none'"
+		reverse_proxy care-files:9000
+	}
+
+	handle {
+		root * /srv/care
+		@versioned path /assets/*
+		header @versioned Cache-Control "public, max-age=31536000, immutable"
+		@page not path /assets/*
+		header @page Cache-Control "no-cache"
+		# A missing asset is an error, any other address is a page of the web app
+		@route {
+			not path /assets/*
+			file {path} /index.html
+		}
+		rewrite @route {file_match.relative}
+		file_server
+	}
+
+	handle_errors 502 503 504 {
+		header Retry-After 30
+		respond "Care is starting. Try again in a minute." 503
+	}
+}

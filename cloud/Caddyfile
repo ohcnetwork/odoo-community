@@ -1,0 +1,48 @@
+# HTTPS certificates are requested and renewed by Caddy, at the first visit. So the DNS record of an address can also
+# be made after the server
+{
+	on_demand_tls {
+		ask http://localhost:5555
+	}
+}
+
+# Which addresses get a certificate
+http://localhost:5555 {
+	@ours expression `{query.domain} != "" && {query.domain} in [{env.ODOO_DOMAIN}, {env.ODOO_SPARE_DOMAIN}, {env.CARE_DOMAIN}, {env.CARE_SPARE_DOMAIN}]`
+	respond @ours 200
+	respond 403
+}
+
+import care.caddy*
+
+{$ODOO_DOMAIN} {$ODOO_SPARE_DOMAIN} {
+	tls {
+		on_demand
+	}
+	encode gzip
+	header Strict-Transport-Security "max-age=31536000"
+
+	# Progress of the first install, without passwords. install.sh deletes the file after 6 hours
+	handle /install-status.txt {
+		root * /srv/status
+		file_server
+	}
+
+	handle /websocket {
+		reverse_proxy odoo:8072
+	}
+
+	handle {
+		reverse_proxy odoo:8069 {
+			# Payroll and reports can take minutes
+			transport http {
+				response_header_timeout 10m
+			}
+		}
+	}
+
+	handle_errors 502 503 504 {
+		header Retry-After 30
+		respond "Odoo is starting. Try again in a minute." 503
+	}
+}

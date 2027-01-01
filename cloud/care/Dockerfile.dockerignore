@@ -1,0 +1,7 @@
+*
+!care_plugin
+!cloud/care
+**/__pycache__
+**/*.egg-info
+**/build
+**/dist

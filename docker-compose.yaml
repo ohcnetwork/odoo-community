@@ -1,4 +1,4 @@
-# Odoo Community for local use and demos: see docs/community.md. Not hardened for production.
+# Odoo Community for local use and demos: see docs/community.md. For a server on the internet, see docs/cloud.md
 services:
   odoo-db:
     image: postgres:17
@@ -15,7 +15,10 @@ services:
 
   # Creates the database and installs the add-ons, or updates them, then stops
   odoo-setup:
-    build: .
+    build: &build
+      context: .
+      args:
+        ODOO_IMAGE: ${ODOO_IMAGE:-odoo:20}
     depends_on:
       odoo-db:
         condition: service_healthy
@@ -30,6 +33,7 @@ services:
       CARE_BASE_URL: ${CARE_BASE_URL:-}
       ODOO_BILLING: ${ODOO_BILLING:-${CARE_ODOO_PAIRED:-false}}
       ODOO_WHOLE_UNIT_ROUNDING: ${ODOO_WHOLE_UNIT_ROUNDING:-false}
+      ODOO_ZERO_GST: ${ODOO_ZERO_GST:-}
       ODOO_CASH_SESSIONS: ${ODOO_CASH_SESSIONS:-false}
       ODOO_HR: ${ODOO_HR:-false}
       ODOO_THEME: ${ODOO_THEME:-true}
@@ -41,7 +45,7 @@ services:
     command: ["bash", "/mnt/care-addons/docker/setup.sh"]
 
   odoo:
-    build: .
+    build: *build
     depends_on:
       odoo-setup:
         condition: service_completed_successfully

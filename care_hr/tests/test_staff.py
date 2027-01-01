@@ -47,6 +47,11 @@ class TestStaff(HttpCase):
         self.assertEqual(employee.department_id.parent_id.name, "Hospital")
         self.assertEqual((employee.sex, str(employee.birthday), employee.care_roles), ("female", "1990-05-04", "Nurse"))
 
+    def test_a_gender_odoo_does_not_know_is_left_to_hr(self):
+        status, body = self.sync(gender="non_binary")
+        self.assertEqual(status, 200, body)
+        self.assertFalse(self.employee().sex)
+
     def test_what_hr_entered_survives_a_sync(self):
         self.sync()
         self.employee().write({"job_title": "Head Nurse"})

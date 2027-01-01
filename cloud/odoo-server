@@ -1,0 +1,222 @@
+#!/bin/bash
+# Usage: odoo-server update [branch] | backup | restore FILE | domain NAME [CARE-NAME] | user LOGIN | connect | stock | start | compose ...
+set -euo pipefail
+
+DIR=${ODOO_DIR:-/opt/odoo-community}
+ENV_FILE=${ODOO_ENV_FILE:-/etc/odoo-community.env}
+BACKUPS=${ODOO_BACKUPS:-/var/backups/odoo}
+KEEP_DAYS=${ODOO_KEEP_DAYS:-14}
+IMAGE_DIR=${ODOO_IMAGE_DIR:-/opt/odoo_build}
+
+setting() { sed -n "s/^$1=//p" "$ENV_FILE"; }
+CARE=$(setting CARE_DOMAIN)  # Empty when only Odoo is on this server
+compose() {
+    docker compose --project-name odoo --project-directory "$DIR" --env-file "$ENV_FILE" \
+        -f "$DIR/docker-compose.yaml" -f "$DIR/cloud/docker-compose.yaml" \
+        ${CARE:+-f "$DIR/cloud/care/docker-compose.yaml"} "$@"
+}
+# The file storage has no tar, so this uses the image of the database
+care_files() { docker run --rm -i -v odoo_care-files:/data -w /data postgres:17-alpine sh -ec "$1"; }
+care_manage() { compose exec -T care python manage.py "$@"; }
+DB=$(setting ODOO_DB)
+DB=${DB:-odoo}
+
+backup() {
+    umask 077
+    mkdir -p "$BACKUPS"
+    local name work
+    name=odoo-$(date -u +%Y%m%d-%H%M%S)
+    work=$(mktemp -d "$BACKUPS/.$name.XXXX")
+    # shellcheck disable=SC2064
+    trap "rm -rf '$work'" EXIT
+    # The database first: files added after it are extra, while missing ones would be broken attachments
+    compose exec -T odoo-db pg_dump -U odoo -Fc "$DB" > "$work/database.dump"
+    compose exec -T odoo-db pg_restore --list < "$work/database.dump" > /dev/null
+    compose run --rm --no-deps -T --entrypoint tar odoo -C /var/lib/odoo -cf - --ignore-failed-read "filestore/$DB" > "$work/files.tar"
+    if [ -n "$CARE" ]; then
+        compose exec -T care-db pg_dump -U care -Fc care > "$work/care.dump"
+        compose exec -T care-db pg_restore --list < "$work/care.dump" > /dev/null
+        care_files "tar -cf - ." > "$work/care-files.tar"
+    fi
+    (cd "$work" && tar -cf "$BACKUPS/$name.tar" -- *)
+    find "$BACKUPS" -maxdepth 1 -name 'odoo-*.tar' -mtime "+$KEEP_DAYS" -delete
+    echo "$BACKUPS/$name.tar"
+}
+
+load() {
+    # Next to the current data: user, database, dump
+    compose exec -T "$1-db" dropdb -U "$1" --if-exists "$2-restoring"
+    compose exec -T "$1-db" createdb -U "$1" "$2-restoring"
+    compose exec -T "$1-db" pg_restore -U "$1" --no-owner --exit-on-error -d "$2-restoring" < "$3"
+}
+
+swap() {
+    # The data from before stays as NAME-before until the next restore
+    compose exec -T "$1-db" dropdb -U "$1" --if-exists --force "$2-before"
+    compose exec -T "$1-db" psql -qU "$1" -d postgres -v ON_ERROR_STOP=1 \
+        -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$2'" > /dev/null
+    compose exec -T "$1-db" psql -qU "$1" -d postgres -v ON_ERROR_STOP=1 --single-transaction \
+        -c "ALTER DATABASE \"$2\" RENAME TO \"$2-before\"" -c "ALTER DATABASE \"$2-restoring\" RENAME TO \"$2\""
+}
+
+restore() {
+    local file=${1:?Give the backup file} work
+    [ -f "$file" ] || { echo "No such file: $file" >&2; exit 1; }
+    if [ "${2:-}" != --yes ]; then
+        read -rp "This replaces everything in Odoo${CARE:+ and Care} with $file. Type yes to go on: " answer
+        [ "$answer" = yes ] || exit 1
+    fi
+    work=$(mktemp -d)
+    # shellcheck disable=SC2064
+    # Also when it fails: the old data is then still in place
+    trap "rm -rf '$work'; compose start odoo ${CARE:+care-files care care-worker care-beat}" EXIT
+    tar -C "$work" -xf "$file"
+    [ -z "$CARE" ] || [ -f "$work/care.dump" ] || { echo "This backup is from before Care was here" >&2; exit 1; }
+    compose stop odoo ${CARE:+care care-worker care-beat}
+    # Load next to the current data, and swap only once both the database and the files are complete
+    files() { compose run --rm --no-deps -T -w /var/lib/odoo --entrypoint bash odoo -ec "$1"; }
+    files "rm -rf restoring && mkdir restoring && tar -C restoring -xf - && test -d 'restoring/filestore/$DB'" < "$work/files.tar"
+    load odoo "$DB" "$work/database.dump"
+    if [ -n "$CARE" ]; then
+        care_files "rm -rf restoring && mkdir restoring && tar -C restoring -xf - && test -d restoring/patient-bucket" < "$work/care-files.tar"
+        load care care "$work/care.dump"
+        compose stop care-files
+        swap care care
+        care_files "rm -rf before && mkdir before && mv patient-bucket facility-bucket .minio.sys before/ && mv restoring/patient-bucket restoring/facility-bucket restoring/.minio.sys . && rm -rf restoring"
+    fi
+    swap odoo "$DB"
+    files "rm -rf filestore-before && mv 'filestore/$DB' filestore-before && mv 'restoring/filestore/$DB' 'filestore/$DB' && rm -rf restoring"
+    echo "Restored $file"
+}
+
+update() {
+    local branch=${1:-main}
+    git -C "$DIR" fetch --depth 1 origin "$branch"
+    git -C "$DIR" cat-file -e FETCH_HEAD:cloud/odoo-server || { echo "$branch has no cloud setup" >&2; exit 1; }
+    # In a subshell, because its umask would make the new files unreadable for the containers
+    (backup)
+    git -C "$DIR" checkout -q --detach FETCH_HEAD
+    chmod -R a+rX "$DIR"
+    start
+}
+
+base_image() {
+    if [ -n "$CARE" ]; then
+        docker pull -q "$(setting CARE_IMAGE)"
+        CARE_WEB_DIGEST=$(python3 "$DIR/cloud/care/download_web.py" "$(setting CARE_WEB_VERSION)")
+        export CARE_WEB_DIGEST
+    fi
+    # Odoo itself, from the odoo_build repository. Skipped when nothing changed
+    [ -d "$IMAGE_DIR" ] || return 0
+    git -C "$IMAGE_DIR" pull -q --ff-only
+    cp "$IMAGE_DIR/env.example" "$IMAGE_DIR/.env"
+    "$IMAGE_DIR/build.sh"
+}
+
+start() {
+    # Build first, so Odoo is only down while the add-ons update
+    base_image
+    compose build
+    compose stop odoo ${CARE:+care care-worker care-beat}
+    compose up -d --remove-orphans
+}
+
+stock() {
+    # Moves the stock CARE holds to Odoo, and lets Odoo keep it from then on. Safe to run again
+    [ -n "$CARE" ] || { echo "Care is not on this server" >&2; exit 1; }
+    local work data
+    (backup)
+    work=$(mktemp -d)
+    if grep -q '^CARE_ODOO_INVENTORY_SYNC=' "$ENV_FILE"; then
+        sed -i 's/^CARE_ODOO_INVENTORY_SYNC=.*/CARE_ODOO_INVENTORY_SYNC=true/' "$ENV_FILE"
+    else
+        echo CARE_ODOO_INVENTORY_SYNC=true >> "$ENV_FILE"
+    fi
+    echo "Moving the stock. Care is closed until this is done"
+    compose stop care care-worker care-beat
+    # shellcheck disable=SC2064
+    trap "rm -rf '$work'; compose up -d --no-build" EXIT
+    care_once() { compose run --rm --no-deps -T care python manage.py "$@"; }
+    care_once move_stock_to_odoo export > "$work/out"
+    data=$(tail -n 1 "$work/out" | base64 -w 0)
+    { echo "STOCK = '$data'"; cat "$DIR/cloud/care/opening_stock.py"; } > "$work/load.py"
+    compose exec -T -e CARE_ODOO_USERNAME="$(setting CARE_ODOO_USERNAME)" odoo \
+        /entrypoint.sh odoo shell -d "$DB" --no-http --log-level=warn < "$work/load.py"
+    care_once move_stock_to_odoo finish
+    care_once check_odoo_sync
+}
+
+domain() {
+    local name=${1:?Give the address, such as odoo.example.org} care=${2:-$CARE}
+    [[ $name$care =~ ^[A-Za-z0-9.-]+$ ]] || { echo "Give only the names, without https://" >&2; exit 1; }
+    sed -i "s|^ODOO_DOMAIN=.*|ODOO_DOMAIN=$name|; s|^ODOO_URL=.*|ODOO_URL=https://$name|" "$ENV_FILE"
+    [ -z "$CARE" ] || sed -i "s|^CARE_DOMAIN=.*|CARE_DOMAIN=$care|; s|^CARE_BASE_URL=.*|CARE_BASE_URL=https://$care|" "$ENV_FILE"
+    start
+}
+
+user() {
+    # A person with the same rights as the admin, or a new password for somebody who is already there
+    export NEW_LOGIN=${1:?Give the username} NEW_PASSWORD
+    read -rsp "Password for $NEW_LOGIN: " NEW_PASSWORD
+    echo
+    [ ${#NEW_PASSWORD} -ge 8 ] || { echo "Use at least 8 characters" >&2; exit 1; }
+    compose exec -T -e NEW_LOGIN -e NEW_PASSWORD odoo /entrypoint.sh odoo shell -d "$DB" --no-http --log-level=error <<'EOF'
+import os
+login, password = os.environ["NEW_LOGIN"], os.environ["NEW_PASSWORD"]
+Users = env["res.users"].with_context(no_reset_password=True)
+person = Users.with_context(active_test=False).search([("login", "=", login)])
+if person:
+    person.password = password
+else:
+    groups = env.ref("base.user_admin").group_ids
+    person = Users.create({"name": login.capitalize(), "login": login, "password": password, "tz": "Asia/Kolkata", "group_ids": [(6, 0, groups.ids)]})
+env.cr.commit()
+print("Odoo:", person.login, "is an administrator" if person.has_group("base.group_system") else "is not an administrator")
+EOF
+    [ -n "$CARE" ] || return 0
+    compose exec -T -e NEW_LOGIN -e NEW_PASSWORD care python manage.py shell --verbosity 0 <<'EOF'
+import os
+
+from care.emr.models.organization import FacilityOrganizationUser
+from care.facility.models import Facility
+from care.security.models import RoleModel
+from care.users.models import User
+
+login, password = os.environ["NEW_LOGIN"], os.environ["NEW_PASSWORD"]
+person = User.objects.filter(username=login).first()
+if person:
+    person.set_password(password)
+    person.save()
+else:
+    person = User.objects.create_superuser(login, "", password, first_name=login.capitalize())
+    # So the hospitals are on their home page
+    role = RoleModel.objects.get(name="Facility Admin")
+    for hospital in Facility.objects.all():
+        FacilityOrganizationUser.objects.create(organization=hospital.default_internal_organization, user=person, role=role)
+print("Care:", login, "is an administrator" if person.is_superuser else "is not an administrator")
+EOF
+}
+
+connect() {
+    # Sends what is already in Care to Odoo. Later changes go by themselves. Safe to run again
+    [ -n "$CARE" ] || { echo "Care is not on this server" >&2; exit 1; }
+    care_manage sync_to_odoo all --continue-on-error
+    local hospital
+    care_manage shell --verbosity 0 -c "from care.facility.models import Facility; [print(f.external_id) for f in Facility.objects.all()]" |
+        while read -r hospital; do
+            care_manage sync_odoo_history billing --facility "$hospital" --start 2000-01-01 --end "$(date +%F)" --apply < /dev/null
+        done
+    # The worker sends these too, 100 a minute
+    for _ in $(seq 20); do care_manage sync_odoo_billing > /dev/null 2>&1 && break; done
+    care_manage check_odoo_sync
+}
+
+main() {
+    local command=${1:-}
+    shift || true
+    case $command in
+        backup | restore | update | domain | user | connect | stock | start | base_image | compose) "$command" "$@" ;;
+        *) sed -n '2s/^# //p' "$0"; exit 1 ;;
+    esac
+}
+main "$@"; exit

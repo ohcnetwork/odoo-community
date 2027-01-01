@@ -18,6 +18,8 @@ if care_url := os.getenv("CARE_BASE_URL"):
 if url := os.getenv("ODOO_URL"):
     env["ir.config_parameter"].set_str("web.base.url", url)
     env["ir.config_parameter"].set_bool("web.base.url.freeze", True)
+    # PDFs load their styles from Odoo itself, so they don't depend on DNS or the proxy
+    env["ir.config_parameter"].set_str("report.url", "http://localhost:8069")
 
 # Enable only the native Inventory features used by CARE. Resolve the same
 # implied groups as Settings (including both groups for lot tracking) without
@@ -136,4 +138,21 @@ if billing:
                 )
     if country == "IN":
         company._care_configure_upi(bank)
+        # What a 0% GST line from CARE means is the accountant's choice. Keep one made in Settings
+        kind = os.getenv("ODOO_ZERO_GST")
+        if kind and not company.care_zero_gst_tax_id:
+            tax = env["account.tax"].with_context(active_test=False).search(
+                [
+                    ("company_id", "=", company.id),
+                    ("type_tax_use", "=", "sale"),
+                    ("amount_type", "=", "percent"),
+                    ("amount", "=", 0),
+                    ("l10n_in_tax_type", "=", kind),
+                ],
+                limit=1,
+            )
+            if not tax:
+                raise ValueError("Use exempt, nil_rated or non_gst for ODOO_ZERO_GST")
+            tax.active = True
+            company.care_zero_gst_tax_id = tax
 env.cr.commit()

@@ -93,6 +93,8 @@ CARE uses two decimal places for accounting and defaults to **zero decimal place
 
 ## Local trial
 
+For a server on the internet with HTTPS, backups and CARE itself, see [cloud.md](cloud.md).
+
 The Compose configuration binds Odoo to loopback on port 8069. Use fresh test credentials, a new database and fictional data. The admin and integration passwords are applied on account creation. Subsequent password changes belong in Odoo and the CARE secret store.
 
 ```sh

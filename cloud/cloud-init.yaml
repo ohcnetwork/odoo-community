@@ -1,0 +1,5 @@
+#cloud-config
+# Paste as "user data" when creating an Ubuntu 24.04 server. Holds no passwords: install.sh makes them on the server.
+runcmd:
+  - git clone --depth 1 --branch main https://github.com/ohcnetwork/odoo-community /opt/odoo-community
+  - ODOO_COMPANY="" CARE=true CARE_SAMPLE_DATA=true bash /opt/odoo-community/cloud/install.sh > /var/log/odoo-install.log 2>&1

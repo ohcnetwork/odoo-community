@@ -93,8 +93,10 @@ update() {
     local branch=${1:-main}
     git -C "$DIR" fetch --depth 1 origin "$branch"
     git -C "$DIR" cat-file -e FETCH_HEAD:cloud/odoo-server || { echo "$branch has no cloud setup" >&2; exit 1; }
-    backup
+    # In a subshell, because its umask would make the new files unreadable for the containers
+    (backup)
     git -C "$DIR" checkout -q --detach FETCH_HEAD
+    chmod -R a+rX "$DIR"
     start
 }
 
